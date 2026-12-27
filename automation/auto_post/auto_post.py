@@ -9,7 +9,7 @@
 - 같은 날짜는 한 번만 올린다(state 파일). --date 로 지난 날짜를 다시 돌릴 수 있다.
 - 설정: ~/.slstudio/roun_autopost.json  {"token": "rap_...", "base_url": "https://roun.sl-studio.dev",
   "child_ids": [], "prefer_persons": [], "hour_cutoff": null}
-- 맥 사진 보관함을 읽으려면 launchd 가 실행하는 파이썬에 '전체 디스크 접근 권한'이 있어야 한다(README).
+- 사진 보관함은 /usr/bin/python3 로 Photos.sqlite 를 직접 읽는다(osxphotos 없음, README 참고).
 """
 import argparse
 import datetime as dt
@@ -63,25 +63,102 @@ def push(title, body, level="info"):
         subprocess.run([str(ntfy), title, body], timeout=30, check=False)
 
 
-def todays_photos(day, prefer_persons):
-    import osxphotos  # 지연 import: 권한 없으면 여기서 실패
+LIBRARY = HOME / "Pictures" / "Photos Library.photoslibrary"
+APPLE_EPOCH = 978307200  # Photos.sqlite 의 날짜는 2001-01-01 UTC 기준 초
+_DB = None
 
-    db = osxphotos.PhotosDB()
+
+class Photo:
+    def __init__(self, uuid_, date, original_filename, path, score):
+        self.uuid, self.date, self.original_filename, self.path, self.score = uuid_, date, original_filename, path, score
+
+
+def photos_db():
+    """사진 보관함 DB 를 임시 폴더로 복사해서 연다(사진 앱이 쓰는 중이라 원본은 건드리지 않음).
+
+    osxphotos 를 안 쓰는 이유: 이 맥의 python.org 파이썬은 앱 번들이라 전체 디스크 접근 권한이 따로 걸려
+    launchd 에서 사진 보관함을 못 연다. 권한이 통하는 /usr/bin/python3(3.9, 표준 라이브러리만)로 직접 읽는다.
+    """
+    global _DB
+    if _DB is None:
+        import sqlite3
+
+        tmp = Path(tempfile.mkdtemp(prefix="roun-photosdb-"))
+        for suffix in ("", "-wal", "-shm"):
+            src = LIBRARY / "database" / f"Photos.sqlite{suffix}"
+            if src.exists():
+                shutil.copy(src, tmp / f"P.sqlite{suffix}")
+        _DB = sqlite3.connect(str(tmp / "P.sqlite"))
+        import atexit
+
+        atexit.register(shutil.rmtree, tmp, True)
+    return _DB
+
+
+def persons_by_asset(db, pks):
+    """사진 앱 '사람' 이름 (스키마가 바뀌었으면 조용히 빈 값)."""
+    if not pks:
+        return {}
+    marks = ",".join("?" * len(pks))
+    for asset_col in ("ZASSETFORFACE", "ZASSET"):
+        try:
+            rows = db.execute(
+                f"select f.{asset_col}, coalesce(nullif(p.ZFULLNAME,''), p.ZDISPLAYNAME) from ZDETECTEDFACE f "
+                f"join ZPERSON p on p.Z_PK = f.ZPERSONFORFACE where f.{asset_col} in ({marks})", pks).fetchall()
+        except Exception:  # noqa: BLE001
+            continue
+        out = {}
+        for pk, name in rows:
+            if name:
+                out.setdefault(pk, set()).add(name)
+        return out
+    return {}
+
+
+def local_file(directory, filename, uuid_):
+    """원본이 맥에 있으면 원본, 아니면(맥 저장공간 최적화) 가장 큰 미리보기 파일."""
+    orig = LIBRARY / "originals" / (directory or "") / (filename or "")
+    if filename and orig.exists():
+        return str(orig)
+    found = []
+    for der in (LIBRARY / "resources" / "derivatives" / (directory or uuid_[0]),
+                LIBRARY / "resources" / "derivatives" / "masters" / (directory or uuid_[0])):
+        if der.exists():
+            found += [f for f in der.glob(f"{uuid_}*") if f.suffix.lower() in (".jpeg", ".jpg", ".heic")]
+    return str(max(found, key=lambda f: f.stat().st_size)) if found else None
+
+
+def todays_photos(day, prefer_persons):
+    db = photos_db()
     start = dt.datetime.combine(day, dt.time.min).astimezone()
     end = start + dt.timedelta(days=1)
-    photos = []
-    for p in db.photos(from_date=start, to_date=end, images=True, movies=False):
-        if p.hidden or p.intrash or p.screenshot or p.shared:
+    rows = db.execute(
+        """select a.Z_PK, a.ZUUID, a.ZDATECREATED, a.ZDIRECTORY, a.ZFILENAME,
+                  coalesce(a.ZOVERALLAESTHETICSCORE, 0), b.ZORIGINALFILENAME
+           from ZASSET a left join ZADDITIONALASSETATTRIBUTES b on b.ZASSET = a.Z_PK
+           where a.ZKIND = 0 and a.ZTRASHEDSTATE = 0 and a.ZHIDDEN = 0
+             and coalesce(a.ZISDETECTEDSCREENSHOT, 0) = 0
+             and a.ZDATECREATED >= ? and a.ZDATECREATED < ?
+           order by a.ZDATECREATED""",
+        (start.timestamp() - APPLE_EPOCH, end.timestamp() - APPLE_EPOCH),
+    ).fetchall()
+    persons = persons_by_asset(db, [r[0] for r in rows]) if prefer_persons else {}
+
+    photos, missing = [], 0
+    for pk, uuid_, created, directory, filename, score, orig_name in rows:
+        name = orig_name or filename or ""
+        if name.lower().endswith(".png"):  # 화면 캡처·저장한 이미지
             continue
-        if p.burst and not p.burst_key:
+        path = local_file(directory, filename, uuid_)
+        if not path:
+            missing += 1
             continue
-        if getattr(p, "screen_recording", False):
-            continue
-        score = (p.score.overall if p.score else 0.0) or 0.0
-        if prefer_persons and any(n in prefer_persons for n in (p.persons or [])):
+        if prefer_persons and persons.get(pk, set()) & set(prefer_persons):
             score += 1.0  # 아이 얼굴이 인식된 사진을 앞으로
-        photos.append((p, score))
-    photos.sort(key=lambda t: t[0].date)
+        date = dt.datetime.fromtimestamp(created + APPLE_EPOCH).astimezone()
+        photos.append((Photo(uuid_, date, name, path, score), score))
+    if missing:
+        log(f"{day}: 맥에 파일이 아직 없는 사진 {missing}장 (iCloud 에서 내려받는 중일 수 있음)")
 
     # 연사/연속 촬영 묶기
     groups, last = [], None
@@ -97,20 +174,7 @@ def todays_photos(day, prefer_persons):
 
 
 def source_path(photo, workdir):
-    """원본이 맥에 있으면 원본, 아니면(맥 저장공간 최적화) 가장 큰 미리보기 파일."""
-    if photo.path and Path(photo.path).exists():
-        return photo.path
-    for d in photo.path_derivatives or []:
-        if Path(d).exists():
-            return d
-    # 마지막 수단: 사진 앱에 내보내기를 시켜 iCloud 에서 받아 오기
-    try:
-        out = photo.export(str(workdir), use_photos_export=True, timeout=120)
-        if out:
-            return out[0]
-    except Exception as e:  # noqa: BLE001
-        log(f"{photo.uuid} 내보내기 실패: {e}")
-    return None
+    return photo.path
 
 
 def to_jpeg(src, dst, max_side, quality):
