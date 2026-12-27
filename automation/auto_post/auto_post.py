@@ -346,7 +346,6 @@ def main():
             info = api_get(cfg, "/api/auto-post")
         except Exception as e:  # noqa: BLE001
             log(f"로운 글 날짜 조회 실패(계속 진행): {e}")
-    # 사람이 직접 글을 쓴 날은 자동으로 또 올리지 않는다
     already = set(info.get("entryDates") or [])
     if args.date:
         days = [dt.date.fromisoformat(args.date)]
@@ -369,7 +368,9 @@ def main():
     for day in days:
         if day.isoformat() in state["posted"] and not args.force:
             continue
-        if day.isoformat() in already and not args.force:
+        # 사람이 직접 쓴 글이 있는 날도 자동 글은 따로 하루 한 번 올린다(2026-12-27 사용자 지시).
+        # 건너뛰고 싶으면 설정에 "skip_days_with_posts": true
+        if cfg.get("skip_days_with_posts") and day.isoformat() in already and not args.force:
             log(f"{day}: 로운에 이미 그날 글이 있어 건너뜀")
             continue
         final = (today - day).days >= lookback  # 이 날짜를 보는 마지막 차례

@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { NextResponse } from "next/server";
 import {
   createJournalEntry,
+  createNotificationForUser,
   getFamilyBilling,
   getFamilySettings,
   getFamilyStorageUsage,
@@ -132,6 +133,14 @@ export async function POST(request: Request) {
     body: hashtags.join(" "),
     photos: uploaded,
   });
+
+  // Bell notification in Roun for the author only, so the post is one tap away when they open the
+  // app to write the caption. Lock-screen push still comes from the Mac side (no native push yet).
+  await createNotificationForUser(familyId, user.id, {
+    title: `📷 ${entryDate} photos posted`,
+    body: `${uploaded.length} photos are up${hashtags.length ? ` · ${hashtags.join(" ")}` : ""} — add your words`,
+    url: `/feed?entry=${entry.id}`,
+  }).catch((err) => Sentry.captureException(err, { tags: { feature: "auto-post" } }));
 
   revalidatePath("/");
   revalidatePath("/feed");
