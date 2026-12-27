@@ -7,6 +7,7 @@ import {
   getFamilyBilling,
   getFamilySettings,
   getFamilyStorageUsage,
+  getLatestEntryDate,
   listChildren,
 } from "@/db/queries";
 import { generateHashtags } from "@/lib/ai/hashtags";
@@ -26,6 +27,19 @@ const ALLOWED_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
 //
 // multipart/form-data: photos (1-5 files, resized JPEG), entryDate? (YYYY-MM-DD, default today in
 // the family's timezone), childIds? ("1,2", default every kid of type "child", else every kid).
+// Catch-up support: the family's most recent published entry date and today in its timezone, so
+// the Mac loop can post every missed day after it (automation/auto_post --catch-up).
+export async function GET(request: Request) {
+  const authorized = await authorizeAutoPost(request);
+  if (authorized.error) return authorized.error;
+  const { user } = authorized;
+  const [lastEntryDate, settings] = await Promise.all([
+    getLatestEntryDate(user.familyId),
+    getFamilySettings(user.familyId),
+  ]);
+  return NextResponse.json({ lastEntryDate, today: todayInTimezone(settings.timezone).iso });
+}
+
 export async function POST(request: Request) {
   const authorized = await authorizeAutoPost(request);
   if (authorized.error) return authorized.error;

@@ -10,4 +10,4 @@ TOWER_GATE="$HOME/.slstudio/tower/gate"; if [ -x "$TOWER_GATE" ] && ! "$TOWER_GA
 
 # /usr/bin/python3 (Xcode): python.org 파이썬은 앱 번들이라 launchd 에서 사진 보관함 권한이 안 통한다
 # 30분 넘게 걸리면 끊는다(다음 날 차례가 막히지 않게). launchd 가 직접 띄우는 건 bash 여야 권한이 통해서 타임아웃은 여기서.
-exec /usr/bin/perl -e 'alarm shift; exec @ARGV' 1800 /usr/bin/python3 -I auto_post.py "$@"
+exec /usr/bin/perl -e 'alarm shift; exec @ARGV' "${ROUN_AUTOPOST_TIMEOUT:-1800}" /usr/bin/python3 -I auto_post.py "$@"
