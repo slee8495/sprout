@@ -5,6 +5,7 @@ import { NextResponse } from "next/server";
 import {
   createJournalEntry,
   createNotificationForUser,
+  createNotificationsForFamily,
   getFamilyBilling,
   getFamilySettings,
   getFamilyStorageUsage,
@@ -14,6 +15,7 @@ import {
 } from "@/db/queries";
 import { generateHashtags } from "@/lib/ai/hashtags";
 import { authorizeAutoPost } from "@/lib/autoPostAuth";
+import { notifyFamily } from "@/lib/push";
 import { todayInTimezone } from "@/lib/date";
 import { formatBytes, getStorageQuota } from "@/lib/storage";
 
@@ -42,8 +44,8 @@ export async function GET(request: Request) {
 
 // The daily auto-post from the Mac loop (automation/auto_post): it picks today's 3-5 best photos
 // from the iCloud Photos library and sends them here. The entry goes up published with AI
-// hashtags as its only text — the parent opens it later and writes the words. No family push:
-// a hashtag-only post isn't worth pinging grandparents about; the Mac side pings the parent.
+// hashtags as its only text — the parent opens it later and writes the words. The whole family
+// gets the usual new-entry push/bell (2026-12-27 owner's call), plus a Mac-side push to the parent.
 //
 // multipart/form-data: photos (1-5 files, resized JPEG), entryDate? (YYYY-MM-DD, default today in
 // the family's timezone), childIds? ("1,2", default every kid of type "child", else every kid).
@@ -134,13 +136,22 @@ export async function POST(request: Request) {
     photos: uploaded,
   });
 
-  // Bell notification in Roun for the author only, so the post is one tap away when they open the
-  // app to write the caption. Lock-screen push still comes from the Mac side (no native push yet).
-  await createNotificationForUser(familyId, user.id, {
-    title: `📷 ${entryDate} photos posted`,
-    body: `${uploaded.length} photos are up${hashtags.length ? ` · ${hashtags.join(" ")}` : ""} — add your words`,
-    url: `/feed?entry=${entry.id}`,
-  }).catch((err) => Sentry.captureException(err, { tags: { feature: "auto-post" } }));
+  // Same notifications a hand-written entry sends (web push + bell), but to the whole family
+  // including the author — the post came from the Mac loop, not from anyone's hands. A catch-up run
+  // sends notify=0 so a month of backfilled days doesn't ping everyone thirty times.
+  if (form.get("notify") !== "0") {
+    const label = subjects.length ? `[${subjects.map((s) => s.name).join(", ")}]` : "[Parents]";
+    const payload = {
+      title: `${label} 📷 ${uploaded.length} photos`,
+      body: hashtags.length ? hashtags.join(" ") : `New photos from ${entryDate}`,
+      url: `/feed?entry=${entry.id}`,
+    };
+    await Promise.all([
+      notifyFamily(familyId, 0, payload),
+      createNotificationsForFamily(familyId, user.id, payload),
+      createNotificationForUser(familyId, user.id, payload),
+    ]).catch((err) => Sentry.captureException(err, { tags: { feature: "auto-post" } }));
+  }
 
   revalidatePath("/");
   revalidatePath("/feed");

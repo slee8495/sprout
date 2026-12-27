@@ -247,6 +247,8 @@ def post(cfg, files, day):
         parts.append(f'--{boundary}\r\nContent-Disposition: form-data; name="{name}"\r\n\r\n{value}\r\n'.encode())
 
     field("entryDate", day.isoformat())
+    if os.environ.get("ROUN_AUTOPOST_QUIET") == "1":
+        field("notify", "0")  # 밀린 날 채우기: 가족 푸시 30번 대신 끝에 요약 한 번
     if cfg.get("child_ids"):
         field("childIds", ",".join(str(i) for i in cfg["child_ids"]))
     for f in files:
@@ -360,6 +362,7 @@ def main():
             start = dt.date.fromisoformat(last) + dt.timedelta(days=1)
             log(f"마지막 글 {last} → {start} 부터 밀린 작업")
         days = [start + dt.timedelta(days=n) for n in range((today - start).days + 1)]
+        os.environ["ROUN_AUTOPOST_QUIET"] = "1"
         os.environ["ROUN_AUTOPOST_REGATE"] = "1"  # 오래 도니까 claude 부르기 전마다 타워에 다시 묻기
     else:
         days = [today - dt.timedelta(days=n) for n in range(lookback, -1, -1)]  # 오래된 날부터
