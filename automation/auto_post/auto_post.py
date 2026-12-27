@@ -340,13 +340,20 @@ def main():
 
     today = dt.date.today()
     lookback = int(cfg.get("lookback_days", LOOKBACK_DAYS))
+    info = {}
+    if cfg.get("token"):
+        try:
+            info = api_get(cfg, "/api/auto-post")
+        except Exception as e:  # noqa: BLE001
+            log(f"로운 글 날짜 조회 실패(계속 진행): {e}")
+    # 사람이 직접 글을 쓴 날은 자동으로 또 올리지 않는다
+    already = set(info.get("entryDates") or [])
     if args.date:
         days = [dt.date.fromisoformat(args.date)]
     elif args.catch_up or args.since:
         if args.since:
             start = dt.date.fromisoformat(args.since)
         else:
-            info = api_get(cfg, "/api/auto-post")
             last = info.get("lastEntryDate")
             if not last:
                 log("로운에 글이 하나도 없어 시작 날짜를 모름 → --since 로 지정해 주세요")
@@ -361,6 +368,9 @@ def main():
     posted = []
     for day in days:
         if day.isoformat() in state["posted"] and not args.force:
+            continue
+        if day.isoformat() in already and not args.force:
+            log(f"{day}: 로운에 이미 그날 글이 있어 건너뜀")
             continue
         final = (today - day).days >= lookback  # 이 날짜를 보는 마지막 차례
         try:

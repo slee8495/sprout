@@ -9,6 +9,7 @@ import {
   getFamilyStorageUsage,
   getLatestEntryDate,
   listChildren,
+  listEntryDates,
 } from "@/db/queries";
 import { generateHashtags } from "@/lib/ai/hashtags";
 import { authorizeAutoPost } from "@/lib/autoPostAuth";
@@ -20,6 +21,24 @@ export const maxDuration = 120;
 const MAX_PHOTOS = 5;
 const ALLOWED_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
 
+// For the Mac loop's planning: the family's most recent published entry date (catch-up starts the
+// day after it), every date in the last ~120 days that already has a published entry (so a day
+// the parents posted by hand isn't auto-posted again), and today in the family's timezone.
+export async function GET(request: Request) {
+  const authorized = await authorizeAutoPost(request);
+  if (authorized.error) return authorized.error;
+  const { user } = authorized;
+  const [lastEntryDate, settings, allDates] = await Promise.all([
+    getLatestEntryDate(user.familyId),
+    getFamilySettings(user.familyId),
+    listEntryDates(user.familyId),
+  ]);
+  const today = todayInTimezone(settings.timezone).iso;
+  const cutoff = new Date(Date.parse(today) - 120 * 86_400_000).toISOString().slice(0, 10);
+  const entryDates = [...new Set(allDates.filter((d) => d >= cutoff))].sort();
+  return NextResponse.json({ lastEntryDate, today, entryDates });
+}
+
 // The daily auto-post from the Mac loop (automation/auto_post): it picks today's 3-5 best photos
 // from the iCloud Photos library and sends them here. The entry goes up published with AI
 // hashtags as its only text — the parent opens it later and writes the words. No family push:
@@ -27,19 +46,6 @@ const ALLOWED_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
 //
 // multipart/form-data: photos (1-5 files, resized JPEG), entryDate? (YYYY-MM-DD, default today in
 // the family's timezone), childIds? ("1,2", default every kid of type "child", else every kid).
-// Catch-up support: the family's most recent published entry date and today in its timezone, so
-// the Mac loop can post every missed day after it (automation/auto_post --catch-up).
-export async function GET(request: Request) {
-  const authorized = await authorizeAutoPost(request);
-  if (authorized.error) return authorized.error;
-  const { user } = authorized;
-  const [lastEntryDate, settings] = await Promise.all([
-    getLatestEntryDate(user.familyId),
-    getFamilySettings(user.familyId),
-  ]);
-  return NextResponse.json({ lastEntryDate, today: todayInTimezone(settings.timezone).iso });
-}
-
 export async function POST(request: Request) {
   const authorized = await authorizeAutoPost(request);
   if (authorized.error) return authorized.error;
