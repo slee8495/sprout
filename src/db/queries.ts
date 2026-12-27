@@ -857,3 +857,15 @@ export async function setEntryBody(entryId: number, familyId: number, authorId: 
     .returning({ id: journalEntries.id });
   return !!row;
 }
+
+// Auto-post catch-up: the latest entryDate the family has published, so the Mac loop can fill in
+// every day after it.
+export async function getLatestEntryDate(familyId: number): Promise<string | null> {
+  const [row] = await db
+    .select({ entryDate: journalEntries.entryDate })
+    .from(journalEntries)
+    .where(and(eq(journalEntries.familyId, familyId), eq(journalEntries.isDraft, false)))
+    .orderBy(desc(journalEntries.entryDate))
+    .limit(1);
+  return row?.entryDate ?? null;
+}

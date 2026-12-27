@@ -186,10 +186,31 @@ def to_jpeg(src, dst, max_side, quality):
     return dst
 
 
+def tower_allows():
+    """컨트롤 타워 예산 게이트. 타워가 없거나 고장이면 진행(fail-open)."""
+    gate = TOWER_DIR / "gate"
+    if not os.access(str(gate), os.X_OK):
+        return True
+    try:
+        return subprocess.run([str(gate), "roun_autopost"], timeout=60).returncode == 0
+    except Exception:  # noqa: BLE001
+        return True
+
+
+def api_get(cfg, path):
+    req = urllib.request.Request(cfg.get("base_url", "https://roun.sl-studio.dev").rstrip("/") + path,
+                                 headers={"authorization": f"Bearer {cfg['token']}"})
+    with urllib.request.urlopen(req, timeout=60) as r:
+        return json.loads(r.read())
+
+
 def ai_pick(thumbs, day):
     """claude -p 가 썸네일을 보고 3~5장 고르기. 실패하면 None."""
     if os.environ.get("ROUN_AUTOPOST_NO_AI") == "1":
         log("타워 게이트: 넘김 → 모델 없이 점수 순")
+        return None
+    if os.environ.get("ROUN_AUTOPOST_REGATE") == "1" and not tower_allows():
+        log("타워 게이트(밀린 작업 중 재확인): 넘김 → 모델 없이 점수 순")
         return None
     claude = shutil.which("claude") or str(HOME / ".npm-global" / "bin" / "claude")
     listing = "\n".join(f"{i}: {t}" for i, t in enumerate(thumbs))
@@ -305,6 +326,9 @@ def main():
     ap.add_argument("--date", help="YYYY-MM-DD 그 날짜 하나만 (기본: 오늘 포함 지난 LOOKBACK_DAYS 일)")
     ap.add_argument("--dry-run", action="store_true", help="고르기까지만, 올리지 않음")
     ap.add_argument("--force", action="store_true", help="이미 올린 날짜도 다시")
+    ap.add_argument("--catch-up", action="store_true",
+                    help="로운의 마지막 글 다음 날부터 오늘까지 밀린 날을 전부 (사진 있는 날만)")
+    ap.add_argument("--since", help="--catch-up 시작 날짜를 직접 (YYYY-MM-DD)")
     args = ap.parse_args()
 
     cfg = load_json(CONFIG, {})
@@ -318,6 +342,19 @@ def main():
     lookback = int(cfg.get("lookback_days", LOOKBACK_DAYS))
     if args.date:
         days = [dt.date.fromisoformat(args.date)]
+    elif args.catch_up or args.since:
+        if args.since:
+            start = dt.date.fromisoformat(args.since)
+        else:
+            info = api_get(cfg, "/api/auto-post")
+            last = info.get("lastEntryDate")
+            if not last:
+                log("로운에 글이 하나도 없어 시작 날짜를 모름 → --since 로 지정해 주세요")
+                return 2
+            start = dt.date.fromisoformat(last) + dt.timedelta(days=1)
+            log(f"마지막 글 {last} → {start} 부터 밀린 작업")
+        days = [start + dt.timedelta(days=n) for n in range((today - start).days + 1)]
+        os.environ["ROUN_AUTOPOST_REGATE"] = "1"  # 오래 도니까 claude 부르기 전마다 타워에 다시 묻기
     else:
         days = [today - dt.timedelta(days=n) for n in range(lookback, -1, -1)]  # 오래된 날부터
 
@@ -341,7 +378,12 @@ def main():
         if res:
             posted.append((day, res))
 
-    if posted:
+    if posted and (args.catch_up or args.since) and len(posted) > 3:
+        first, last = posted[0][0], posted[-1][0]
+        n_photos = sum(r.get("photos") or 0 for _, r in posted)
+        push("🌱 로운 밀린 사진 올렸어요",
+             f"{first.month}/{first.day}~{last.month}/{last.day} 중 {len(posted)}일, 사진 {n_photos}장 — 문구를 써 주세요")
+    elif posted:
         lines = []
         for day, res in posted:
             label = "오늘" if day == today else f"{day.month}/{day.day}"
