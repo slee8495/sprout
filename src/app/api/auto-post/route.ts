@@ -1,0 +1,120 @@
+import * as Sentry from "@sentry/nextjs";
+import { put } from "@vercel/blob";
+import { revalidatePath } from "next/cache";
+import { NextResponse } from "next/server";
+import {
+  createJournalEntry,
+  getFamilyBilling,
+  getFamilySettings,
+  getFamilyStorageUsage,
+  listChildren,
+} from "@/db/queries";
+import { generateHashtags } from "@/lib/ai/hashtags";
+import { authorizeAutoPost } from "@/lib/autoPostAuth";
+import { todayInTimezone } from "@/lib/date";
+import { formatBytes, getStorageQuota } from "@/lib/storage";
+
+export const maxDuration = 120;
+
+const MAX_PHOTOS = 5;
+const ALLOWED_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
+
+// The daily auto-post from the Mac loop (automation/auto_post): it picks today's 3-5 best photos
+// from the iCloud Photos library and sends them here. The entry goes up published with AI
+// hashtags as its only text — the parent opens it later and writes the words. No family push:
+// a hashtag-only post isn't worth pinging grandparents about; the Mac side pings the parent.
+//
+// multipart/form-data: photos (1-5 files, resized JPEG), entryDate? (YYYY-MM-DD, default today in
+// the family's timezone), childIds? ("1,2", default every kid of type "child", else every kid).
+export async function POST(request: Request) {
+  const authorized = await authorizeAutoPost(request);
+  if (authorized.error) return authorized.error;
+  const { user } = authorized;
+  const familyId = user.familyId;
+
+  const form = await request.formData();
+  const files = form.getAll("photos").filter((f): f is File => f instanceof File && f.size > 0);
+  if (!files.length) return NextResponse.json({ error: "No photos" }, { status: 400 });
+  if (files.length > MAX_PHOTOS) {
+    return NextResponse.json({ error: `At most ${MAX_PHOTOS} photos` }, { status: 400 });
+  }
+  if (files.some((f) => !ALLOWED_TYPES.has(f.type))) {
+    return NextResponse.json({ error: "Photos must be JPEG, PNG or WebP" }, { status: 400 });
+  }
+
+  const [settings, kids, used, billing] = await Promise.all([
+    getFamilySettings(familyId),
+    listChildren(familyId),
+    getFamilyStorageUsage(familyId),
+    getFamilyBilling(familyId),
+  ]);
+
+  const totalBytes = files.reduce((sum, f) => sum + f.size, 0);
+  const quota = getStorageQuota(billing);
+  if (used + totalBytes > quota) {
+    return NextResponse.json(
+      { error: `Storage limit reached (${formatBytes(used)} / ${formatBytes(quota)})` },
+      { status: 409 },
+    );
+  }
+
+  const entryDateField = String(form.get("entryDate") ?? "");
+  const entryDate = /^\d{4}-\d{2}-\d{2}$/.test(entryDateField)
+    ? entryDateField
+    : todayInTimezone(settings.timezone).iso;
+
+  const requested = String(form.get("childIds") ?? "")
+    .split(",")
+    .map((s) => Number(s.trim()))
+    .filter((n) => Number.isInteger(n) && n > 0);
+  const subjects = requested.length
+    ? kids.filter((k) => requested.includes(k.id))
+    : kids.some((k) => k.type === "child")
+      ? kids.filter((k) => k.type === "child")
+      : kids;
+  if (requested.length && subjects.length !== requested.length) {
+    return NextResponse.json({ error: "Unknown child id" }, { status: 400 });
+  }
+
+  const bytes = await Promise.all(files.map(async (f) => new Uint8Array(await f.arrayBuffer())));
+
+  let hashtags: string[] = [];
+  try {
+    hashtags = await generateHashtags({
+      locale: user.locale,
+      entryDate,
+      subjects: subjects.map((s) => ({ name: s.name, type: s.type, birthDate: s.birthDate })),
+      images: bytes,
+    });
+  } catch (err) {
+    // Still post the photos — the parent is about to write the text anyway.
+    Sentry.captureException(err, { tags: { feature: "auto-post" } });
+  }
+
+  const uploaded = await Promise.all(
+    files.map(async (f, i) => {
+      const ext = f.type === "image/png" ? "png" : f.type === "image/webp" ? "webp" : "jpg";
+      const blob = await put(`auto-post/${entryDate}-${i + 1}.${ext}`, Buffer.from(bytes[i]), {
+        access: "public",
+        addRandomSuffix: true,
+        contentType: f.type,
+      });
+      return { url: blob.url, sizeBytes: f.size };
+    }),
+  );
+
+  const entry = await createJournalEntry({
+    familyId,
+    authorId: user.id,
+    audience: subjects.length ? "child" : "parents",
+    childIds: subjects.map((s) => s.id),
+    entryDate,
+    body: hashtags.join(" "),
+    photos: uploaded,
+  });
+
+  revalidatePath("/");
+  revalidatePath("/feed");
+
+  return NextResponse.json({ entryId: entry.id, entryDate, hashtags, photos: uploaded.length, url: `/feed?entry=${entry.id}` });
+}

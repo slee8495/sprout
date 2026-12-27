@@ -827,3 +827,33 @@ export async function expireComplimentaryAccess(): Promise<number> {
     .returning({ id: families.id });
   return result.length;
 }
+
+// Hashtag backfill (POST /api/auto-post/hashtags) — pages through one author's published entries
+// in id order so the Mac-side runner can resume from a cursor across many short requests.
+export async function listEntriesForHashtagging(familyId: number, authorId: number, afterId: number, limit: number) {
+  const rows = await db.query.journalEntries.findMany({
+    where: and(
+      eq(journalEntries.familyId, familyId),
+      eq(journalEntries.authorId, authorId),
+      eq(journalEntries.isDraft, false),
+      sql`${journalEntries.id} > ${afterId}`,
+    ),
+    orderBy: [journalEntries.id],
+    limit,
+    with: { photos: true, entryChildren: { with: { child: true } } },
+  });
+  return rows.map(({ entryChildren, ...e }) => ({ ...e, children: entryChildren.map((ec) => ec.child) }));
+}
+
+// Body-only write for the hashtag backfill/restore. Leaves updatedAt alone on purpose: adding tags
+// isn't an edit the family should see as "recently changed".
+export async function setEntryBody(entryId: number, familyId: number, authorId: number, body: string) {
+  const [row] = await db
+    .update(journalEntries)
+    .set({ body })
+    .where(
+      and(eq(journalEntries.id, entryId), eq(journalEntries.familyId, familyId), eq(journalEntries.authorId, authorId)),
+    )
+    .returning({ id: journalEntries.id });
+  return !!row;
+}
