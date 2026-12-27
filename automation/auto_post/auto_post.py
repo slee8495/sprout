@@ -31,6 +31,7 @@ STATE = HOME / ".slstudio" / "roun_autopost_state.json"
 TOWER_DIR = HOME / ".slstudio" / "tower"
 
 MIN_PICK, MAX_PICK, FALLBACK_PICK = 3, 5, 4
+LOOKBACK_DAYS = 3  # iCloud 가 늦게 올라와도 찍은 날짜 그대로 그날 글로 올리려고 지난 3일을 매번 다시 본다
 MAX_CANDIDATES = 12
 BURST_SECONDS = 20  # 20초 안에 연달아 찍은 건 같은 장면으로 보고 점수 높은 한 장만 후보로
 
@@ -179,34 +180,19 @@ def post(cfg, files, day):
         return json.loads(r.read())
 
 
-def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--date", help="YYYY-MM-DD (기본: 오늘)")
-    ap.add_argument("--dry-run", action="store_true", help="고르기까지만, 올리지 않음")
-    ap.add_argument("--force", action="store_true", help="이미 올린 날짜도 다시")
-    args = ap.parse_args()
+def process_day(day, cfg, state, args, final):
+    """하루치 처리. 올렸으면 서버 응답, 아니면 None.
 
-    day = dt.date.fromisoformat(args.date) if args.date else dt.date.today()
-    cfg = load_json(CONFIG, {})
-    state = load_json(STATE, {"posted": {}})
-    if not cfg.get("token") and not args.dry_run:
-        log(f"토큰 없음: {CONFIG} 에 token 을 넣어 주세요 (로운 설정 → Daily auto-post)")
-        push("🌱 로운 자동 업로드", "토큰이 아직 없어요. 설정이 필요해요.", "warn")
-        return 2
-    if day.isoformat() in state["posted"] and not args.force:
-        log(f"{day} 이미 올림: {state['posted'][day.isoformat()]}")
-        return 0
-
-    try:
-        ranked = todays_photos(day, cfg.get("prefer_persons") or [])
-    except Exception as e:  # noqa: BLE001
-        log(f"사진 보관함을 못 읽음: {e}")
-        if not args.dry_run:
-            push("🌱 로운 자동 업로드", "맥 사진 보관함을 못 읽었어요 (전체 디스크 접근 권한 확인).", "warn")
-        return 3
+    iCloud 가 하루이틀 늦게 올라와도 사진의 찍은 날짜는 그대로라, 지난 LOOKBACK_DAYS 일을 매번 다시 본다.
+    아직 사진이 MIN_PICK 장보다 적으면 더 올라오길 기다렸다가(final=마지막 기회인 날에만) 있는 만큼 올린다.
+    """
+    ranked = todays_photos(day, cfg.get("prefer_persons") or [])
     log(f"{day}: 후보 {len(ranked)}장")
     if not ranked:
-        return 0
+        return None
+    if len(ranked) < MIN_PICK and not final and not args.date:
+        log(f"{day}: {len(ranked)}장뿐 → iCloud 에서 더 올라오길 기다림")
+        return None
 
     workdir = Path(tempfile.mkdtemp(prefix="roun-autopost-"))
     try:
@@ -223,8 +209,8 @@ def main():
                 continue
             cands.append((p, full, thumb))
         if not cands:
-            log("변환된 후보 없음")
-            return 0
+            log(f"{day}: 변환된 후보 없음")
+            return None
 
         if len(cands) <= MIN_PICK:
             picks = list(range(len(cands)))
@@ -232,30 +218,74 @@ def main():
             picks = ai_pick([str(c[2]) for c in cands], day) or list(range(min(FALLBACK_PICK, len(cands))))
         # 올리는 순서는 찍은 시간 순
         chosen = sorted((cands[i] for i in picks), key=lambda c: c[0].date)
-        log("선택: " + ", ".join(f"{c[0].original_filename}" for c in chosen))
+        log(f"{day} 선택: " + ", ".join(f"{c[0].original_filename}" for c in chosen))
         if args.dry_run:
             print(json.dumps({"date": day.isoformat(), "picks": [c[0].original_filename for c in chosen],
                               "files": [str(c[1]) for c in chosen]}, ensure_ascii=False))
             workdir = None  # 확인할 수 있게 남김
-            return 0
+            return None
 
         res = post(cfg, [c[1] for c in chosen], day)
-        log(f"게시 완료: {res}")
+        log(f"{day} 게시 완료: {res}")
         state["posted"][day.isoformat()] = {"entryId": res.get("entryId"), "photos": res.get("photos"),
                                             "uuids": [c[0].uuid for c in chosen]}
         STATE.write_text(json.dumps(state, ensure_ascii=False, indent=1))
-        tags = " ".join(res.get("hashtags") or [])
-        push("🌱 로운 오늘 사진 올렸어요",
-             f"{res.get('photos')}장 게시 · 문구를 써 주세요{(' · ' + tags) if tags else ''}")
-        return 0
-    except urllib.error.HTTPError as e:
-        body = e.read().decode(errors="replace")[:300]
-        log(f"업로드 실패 {e.code}: {body}")
-        push("🌱 로운 자동 업로드 실패", f"{e.code}: {body[:120]}", "warn")
-        return 4
+        return res
     finally:
         if workdir:
             shutil.rmtree(workdir, ignore_errors=True)
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--date", help="YYYY-MM-DD 그 날짜 하나만 (기본: 오늘 포함 지난 LOOKBACK_DAYS 일)")
+    ap.add_argument("--dry-run", action="store_true", help="고르기까지만, 올리지 않음")
+    ap.add_argument("--force", action="store_true", help="이미 올린 날짜도 다시")
+    args = ap.parse_args()
+
+    cfg = load_json(CONFIG, {})
+    state = load_json(STATE, {"posted": {}})
+    if not cfg.get("token") and not args.dry_run:
+        log(f"토큰 없음: {CONFIG} 에 token 을 넣어 주세요 (로운 설정 → Daily auto-post)")
+        push("🌱 로운 자동 업로드", "토큰이 아직 없어요. 설정이 필요해요.", "warn")
+        return 2
+
+    today = dt.date.today()
+    lookback = int(cfg.get("lookback_days", LOOKBACK_DAYS))
+    if args.date:
+        days = [dt.date.fromisoformat(args.date)]
+    else:
+        days = [today - dt.timedelta(days=n) for n in range(lookback, -1, -1)]  # 오래된 날부터
+
+    posted = []
+    for day in days:
+        if day.isoformat() in state["posted"] and not args.force:
+            continue
+        final = (today - day).days >= lookback  # 이 날짜를 보는 마지막 차례
+        try:
+            res = process_day(day, cfg, state, args, final)
+        except urllib.error.HTTPError as e:
+            body = e.read().decode(errors="replace")[:300]
+            log(f"{day} 업로드 실패 {e.code}: {body}")
+            push("🌱 로운 자동 업로드 실패", f"{day} · {e.code}: {body[:120]}", "warn")
+            return 4
+        except Exception as e:  # noqa: BLE001
+            log(f"{day} 처리 실패(사진 보관함 권한?): {e}")
+            if not args.dry_run:
+                push("🌱 로운 자동 업로드", "맥 사진 보관함을 못 읽었어요 (전체 디스크 접근 권한 확인).", "warn")
+            return 3
+        if res:
+            posted.append((day, res))
+
+    if posted:
+        lines = []
+        for day, res in posted:
+            label = "오늘" if day == today else f"{day.month}/{day.day}"
+            tags = " ".join(res.get("hashtags") or [])
+            lines.append(f"{label} {res.get('photos')}장{(' ' + tags) if tags else ''}")
+        title = "🌱 로운 오늘 사진 올렸어요" if posted[-1][0] == today and len(posted) == 1 else "🌱 로운 사진 올렸어요"
+        push(title, " · ".join(lines) + " — 문구를 써 주세요")
+    return 0
 
 
 if __name__ == "__main__":

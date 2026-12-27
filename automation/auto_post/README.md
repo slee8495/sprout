@@ -7,7 +7,10 @@
 - 사진 고르기: 애플 사진 앱 미적 점수로 후보 12장(20초 안 연사는 한 장) → `claude -p --model sonnet`
   이 썸네일을 보고 3~5장. 타워 게이트가 넘김이면 모델 없이 점수 상위 4장.
 - 가족 푸시는 안 보낸다(해시태그만 있는 글이라). 올린 사람에게만 타워 앱 푸시.
-- 같은 날짜는 한 번만(`~/.slstudio/roun_autopost_state.json`). 로그 `~/.slstudio/roun_autopost.log`.
+- **iCloud 가 늦게 올라와도**: 매번 오늘 포함 지난 3일(`lookback_days`)을 다시 본다. 아직 안 올린 날짜에 사진이 있으면
+  그 날짜(찍은 날)로 글을 올린다. 그날 사진이 3장 미만이면 더 올라오길 기다렸다가 3일째에 있는 만큼 올린다.
+  한 번 올린 날짜는 다시 안 올린다(뒤늦게 온 사진은 그 글에 안 붙음) — `~/.slstudio/roun_autopost_state.json`.
+- 로그 `~/.slstudio/roun_autopost.log`.
 
 ## 설치 (한 번)
 
