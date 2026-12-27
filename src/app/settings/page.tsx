@@ -8,11 +8,13 @@ import {
   listChildren,
   listFamilyMembers,
 } from "@/db/queries";
+import { isAdmin } from "@/lib/admin";
 import { requireSession } from "@/lib/session";
 import { getStorageQuota } from "@/lib/storage";
 import { getPriceLabel, getStripe } from "@/lib/stripe";
 import { InviteCodeCard } from "../InviteCodeCard";
 import { T } from "../T";
+import { AutoPostCard } from "./AutoPostCard";
 import { BillingCard } from "./BillingCard";
 import { ChildrenCard } from "./ChildrenCard";
 import { DeleteAccountCard } from "./DeleteAccountCard";
@@ -73,6 +75,7 @@ export default async function SettingsPage() {
       <ChildrenCard kids={kids} />
       <FamilyMembersCard members={members} isOwner={role === "owner"} userId={userId} />
       <FamilySettingsForm />
+      {isAdmin(session?.user?.email) && role !== "viewer" && <AutoPostCard userId={userId} />}
       <section className="flex flex-col gap-2 rounded-3xl border border-brand-200/70 bg-white p-4 dark:border-brand-800/50 dark:bg-zinc-900">
         {session?.user?.email && (
           <p className="text-xs text-zinc-500 dark:text-zinc-400">
