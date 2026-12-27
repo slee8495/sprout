@@ -8,4 +8,6 @@ export PATH="$HOME/.npm-global/bin:/usr/local/bin:/usr/bin:/bin:$PATH"
 # (이 루프는 넘김이어도 사진은 올린다: 모델 없이 애플 사진 점수 상위 4장 + 서버 해시태그)
 TOWER_GATE="$HOME/.slstudio/tower/gate"; if [ -x "$TOWER_GATE" ] && ! "$TOWER_GATE" roun_autopost; then export ROUN_AUTOPOST_NO_AI=1; fi
 
-exec "$HOME/.slstudio/roun-autopost-venv/bin/python" -I auto_post.py "$@"
+# /usr/bin/python3 (Xcode): python.org 파이썬은 앱 번들이라 launchd 에서 사진 보관함 권한이 안 통한다
+# 30분 넘게 걸리면 끊는다(다음 날 차례가 막히지 않게). launchd 가 직접 띄우는 건 bash 여야 권한이 통해서 타임아웃은 여기서.
+exec /usr/bin/perl -e 'alarm shift; exec @ARGV' 1800 /usr/bin/python3 -I auto_post.py "$@"

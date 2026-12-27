@@ -19,20 +19,21 @@
    ```json
    {"token": "rap_...", "base_url": "https://roun.sl-studio.dev", "child_ids": [], "prefer_persons": []}
    ```
-   `child_ids` 비우면 가족의 아이(child) 전부에 태그. `prefer_persons` 에 사진 앱 '사람' 이름을 넣으면 그 얼굴 사진을 앞으로.
-3. 파이썬 venv: `python3 -m venv ~/.slstudio/roun-autopost-venv && ~/.slstudio/roun-autopost-venv/bin/pip install osxphotos`
-4. **전체 디스크 접근 권한**: 시스템 설정 → 개인정보 보호 및 보안 → 전체 디스크 접근 권한 → `+` →
-   `/Library/Frameworks/Python.framework/Versions/3.11/Resources/Python.app` 와 `/bin/bash` 추가.
-   (사진 보관함은 macOS 가 막아 둬서, launchd 가 띄우는 파이썬에 권한이 있어야 읽힌다.)
-5. `cp com.slstudio.roun-autopost.plist ~/Library/LaunchAgents/ && launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.slstudio.roun-autopost.plist`
-6. 시험: `launchctl kickstart gui/$(id -u)/com.slstudio.roun-autopost` 후 로그 확인. 고르기만 보려면 `./run.sh --dry-run`.
+   `child_ids` 비우면 가족의 아이(child) 전부에 태그. `prefer_persons` 에 사진 앱 '사람' 이름을 넣으면 그 얼굴 사진을 앞으로(스키마가 바뀌면 조용히 무시).
+3. **전체 디스크 접근 권한**: 시스템 설정 → 개인정보 보호 및 보안 → 전체 디스크 접근 권한 → `/bin/bash` 켜기.
+   사진 보관함(`Photos.sqlite`)은 `/usr/bin/python3`(Xcode, 표준 라이브러리만)로 직접 읽는다.
+   - osxphotos·python.org 파이썬을 안 쓰는 이유: python.org 파이썬은 `Python.app` 번들이라 bash 의 권한을
+     물려받지 못하고 따로 막힌다(권한을 줘도 launchd 에서 EPERM/허용 창 대기로 멈춤). uv 파이썬도 허용 창에서 멈췄다.
+   - launchd 가 직접 띄우는 프로그램이 `/bin/bash` 여야 한다(perl 등을 앞에 두면 권한이 안 통함) → 30분 타임아웃은 `run.sh` 안에서.
+4. `cp com.slstudio.roun-autopost.plist ~/Library/LaunchAgents/ && launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.slstudio.roun-autopost.plist`
+5. 시험: `launchctl kickstart gui/$(id -u)/com.slstudio.roun-autopost` 후 로그 확인. 고르기만 보려면 `./run.sh --dry-run`.
 
 ## 해시태그 일괄 달기 (지난 글 전부, 한 번)
 
 ```
-~/.slstudio/roun-autopost-venv/bin/python backfill_hashtags.py --dry-run   # 미리보기
-~/.slstudio/roun-autopost-venv/bin/python backfill_hashtags.py             # 실제
-~/.slstudio/roun-autopost-venv/bin/python backfill_hashtags.py --restore ~/.slstudio/roun_hashtag_backups/<파일>.jsonl
+/usr/bin/python3 backfill_hashtags.py --dry-run   # 미리보기
+/usr/bin/python3 backfill_hashtags.py             # 실제
+/usr/bin/python3 backfill_hashtags.py --restore ~/.slstudio/roun_hashtag_backups/<파일>.jsonl
 ```
 토큰 주인이 쓴 게시글만, 이미 `#태그` 가 있는 글은 건너뜀. 본문 끝에 한 줄로 붙인다.
 
