@@ -869,3 +869,13 @@ export async function getLatestEntryDate(familyId: number): Promise<string | nul
     .limit(1);
   return row?.entryDate ?? null;
 }
+
+// One in-app (bell) notification to a single member — the auto-post tells its own author
+// "today's photos are up" without pinging the rest of the family.
+export async function createNotificationForUser(
+  familyId: number,
+  recipientId: number,
+  payload: { title: string; body: string; url?: string },
+) {
+  await db.insert(notifications).values({ familyId, recipientId, actorId: recipientId, ...payload });
+}
