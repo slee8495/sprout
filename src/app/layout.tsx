@@ -7,6 +7,7 @@ import { DEFAULT_TIMEZONE } from "@/lib/date";
 import { AdClickTracker } from "./AdClickTracker";
 import { MobileAuthListener } from "./MobileAuthListener";
 import { NavBar } from "./NavBar";
+import { BrownieRunner } from "./BrownieRunner";
 import { PushNotifications } from "./PushNotifications";
 import { SettingsProvider } from "./SettingsProvider";
 import { TrackingConsent } from "./TrackingConsent";
@@ -80,6 +81,7 @@ export default async function RootLayout({
           <MobileAuthListener />
           <NavBar />
           {session?.user?.familyId && <PushNotifications />}
+          {session?.user?.familyId && <BrownieRunner />}
           <div className="app-scroll flex flex-1 flex-col" style={{ paddingTop: "var(--navbar-height, 0px)" }}>
             {children}
           </div>
