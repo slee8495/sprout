@@ -1,0 +1,68 @@
+import * as Sentry from "@sentry/nextjs";
+import { NextResponse } from "next/server";
+import { auth } from "@/auth";
+import { getUserById, isFamilyPaid } from "@/db/queries";
+import { pickPhotos } from "@/lib/ai/pickPhotos";
+import { publishAutoPost } from "@/lib/autoPostPublish";
+
+export const maxDuration = 120;
+
+const MAX_CANDIDATES = 12;
+const ALLOWED_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
+
+// Brownie, the in-app daily auto-post (Roun Pro). The app sends up to 12 of the day's photos
+// (resized on the phone); the server picks 3-5, adds AI hashtags, posts them dated to that day and
+// notifies the family (unless notify=0). Same publishing path as the Mac loop's /api/auto-post.
+//
+// multipart/form-data: photos (1-12 JPEGs), entryDate (YYYY-MM-DD, the day they were taken),
+// notify? ("0" = no family push).
+export async function POST(request: Request) {
+  const session = await auth();
+  if (!session?.user?.id || !session.user.familyId) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+  const user = await getUserById(Number(session.user.id));
+  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (user.role === "viewer") {
+    return NextResponse.json({ error: "View-only members can't post" }, { status: 403 });
+  }
+  if (!(await isFamilyPaid(user.familyId))) {
+    return NextResponse.json({ error: "Brownie is part of Roun Pro", code: "pro_required" }, { status: 402 });
+  }
+
+  const form = await request.formData();
+  const files = form.getAll("photos").filter((f): f is File => f instanceof File && f.size > 0);
+  if (!files.length) return NextResponse.json({ error: "No photos" }, { status: 400 });
+  if (files.length > MAX_CANDIDATES) {
+    return NextResponse.json({ error: `At most ${MAX_CANDIDATES} photos` }, { status: 400 });
+  }
+  if (files.some((f) => !ALLOWED_TYPES.has(f.type))) {
+    return NextResponse.json({ error: "Photos must be JPEG, PNG or WebP" }, { status: 400 });
+  }
+  const entryDate = String(form.get("entryDate") ?? "");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(entryDate)) {
+    return NextResponse.json({ error: "entryDate must be YYYY-MM-DD" }, { status: 400 });
+  }
+
+  const candidates = await Promise.all(
+    files.map(async (f) => ({ bytes: new Uint8Array(await f.arrayBuffer()), type: f.type })),
+  );
+
+  let picks: number[];
+  try {
+    picks = await pickPhotos({ entryDate, images: candidates.map((c) => c.bytes) });
+  } catch (err) {
+    Sentry.captureException(err, { tags: { feature: "brownie" } });
+    picks = candidates.slice(0, 4).map((_, i) => i);
+  }
+
+  const result = await publishAutoPost({
+    user: { id: user.id, familyId: user.familyId, locale: user.locale },
+    photos: picks.map((i) => candidates[i]),
+    entryDate,
+    notify: form.get("notify") !== "0",
+  });
+  return result.ok
+    ? NextResponse.json({ ...result.data, candidates: candidates.length })
+    : NextResponse.json({ error: result.error }, { status: result.status });
+}

@@ -1,0 +1,239 @@
+"use client";
+
+import { Capacitor } from "@capacitor/core";
+import { Preferences } from "@capacitor/preferences";
+import { Media } from "@capacitor-community/media";
+
+// Brownie — Roun Pro's daily auto-post, run on the phone itself (iOS: the Media plugin's
+// getMedias is iOS-only). Once a day after the chosen hour it picks up to 12 of the day's photos,
+// shrinks them and sends them to /api/brownie, which keeps 3-5, adds hashtags, posts and tells
+// the family. Days are re-checked for LOOKBACK_DAYS so photos that reach the phone late (iCloud,
+// AirDrop) still post on the day they were taken. Settings live on the device (Preferences).
+
+const KEY = { enabled: "brownie.enabled", notify: "brownie.notify", hour: "brownie.hour", since: "brownie.since", done: "brownie.done" };
+export const DEFAULT_HOUR = 21;
+const LOOKBACK_DAYS = 3;
+const MIN_PHOTOS = 3;
+const MAX_CANDIDATES = 12;
+const BURST_MS = 20_000;
+const UPLOAD_SIDE = 1280;
+
+export type BrownieSettings = { enabled: boolean; notify: boolean; hour: number };
+export type BrownieDayResult = { date: string; photos: number; hashtags: string[]; entryId: number };
+export type BrownieRun =
+  | { status: "posted"; days: BrownieDayResult[] }
+  | { status: "nothing" }
+  | { status: "pro_required" }
+  | { status: "error"; message: string };
+
+export function isBrownieSupported(): boolean {
+  return Capacitor.isNativePlatform() && Capacitor.getPlatform() === "ios";
+}
+
+async function get(key: string) {
+  return (await Preferences.get({ key })).value;
+}
+
+export async function getBrownieSettings(): Promise<BrownieSettings> {
+  const [enabled, notify, hour] = await Promise.all([get(KEY.enabled), get(KEY.notify), get(KEY.hour)]);
+  return { enabled: enabled === "1", notify: notify !== "0", hour: hour ? Number(hour) : DEFAULT_HOUR };
+}
+
+export async function saveBrownieSettings(next: BrownieSettings) {
+  const was = await getBrownieSettings();
+  await Promise.all([
+    Preferences.set({ key: KEY.enabled, value: next.enabled ? "1" : "0" }),
+    Preferences.set({ key: KEY.notify, value: next.notify ? "1" : "0" }),
+    Preferences.set({ key: KEY.hour, value: String(next.hour) }),
+  ]);
+  // Turning it on starts from today, not from three days of old photos.
+  if (next.enabled && !was.enabled) await Preferences.set({ key: KEY.since, value: localDate(new Date()) });
+  await scheduleReminder(next);
+}
+
+function localDate(d: Date): string {
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+
+async function getDone(): Promise<Record<string, number | "none">> {
+  try {
+    return JSON.parse((await get(KEY.done)) ?? "{}");
+  } catch {
+    return {};
+  }
+}
+
+async function markDone(date: string, value: number | "none") {
+  const done = await getDone();
+  done[date] = value;
+  // Keep the map small: only the last couple of weeks matter.
+  const cutoff = localDate(new Date(Date.now() - 14 * 86_400_000));
+  for (const d of Object.keys(done)) if (d < cutoff) delete done[d];
+  await Preferences.set({ key: KEY.done, value: JSON.stringify(done) });
+}
+
+type Asset = { identifier: string; time: number; index: number };
+
+// One cheap listing (tiny thumbnails) of recent photos, grouped by the local day they were taken.
+async function recentPhotosByDay(): Promise<Map<string, Asset[]>> {
+  const { medias } = await Media.getMedias({
+    quantity: 500,
+    types: "photos",
+    thumbnailWidth: 8,
+    thumbnailHeight: 8,
+    thumbnailQuality: 10,
+    sort: [{ key: "creationDate", ascending: false }],
+  });
+  const byDay = new Map<string, Asset[]>();
+  for (const [index, m] of medias.entries()) {
+    // Screenshots and screen-shaped saves are taller than any camera photo (camera tops out at 16:9).
+    const tall = Math.max(m.fullWidth, m.fullHeight) / Math.max(1, Math.min(m.fullWidth, m.fullHeight));
+    if (tall > 2) continue;
+    const time = Date.parse(m.creationDate);
+    if (!Number.isFinite(time)) continue;
+    const day = localDate(new Date(time));
+    if (!byDay.has(day)) byDay.set(day, []);
+    byDay.get(day)!.push({ identifier: m.identifier, time, index });
+  }
+  return byDay;
+}
+
+// Bursts collapse to one shot; then up to 12 spread evenly over the day for the server to judge.
+function candidates(assets: Asset[]): Asset[] {
+  const sorted = [...assets].sort((a, b) => a.time - b.time);
+  const scenes: Asset[][] = [];
+  for (const a of sorted) {
+    const last = scenes.at(-1);
+    if (last && a.time - last.at(-1)!.time <= BURST_MS) last.push(a);
+    else scenes.push([a]);
+  }
+  const picks = scenes.map((s) => s[Math.floor(s.length / 2)]);
+  if (picks.length <= MAX_CANDIDATES) return picks;
+  const step = picks.length / MAX_CANDIDATES;
+  return Array.from({ length: MAX_CANDIDATES }, (_, i) => picks[Math.floor(i * step)]);
+}
+
+async function shrink(identifier: string): Promise<Blob | null> {
+  try {
+    const { path } = await Media.getMediaByIdentifier({ identifier });
+    const img = new Image();
+    img.src = Capacitor.convertFileSrc(path);
+    await img.decode();
+    const scale = Math.min(1, UPLOAD_SIDE / Math.max(img.naturalWidth, img.naturalHeight));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(img.naturalWidth * scale);
+    canvas.height = Math.round(img.naturalHeight * scale);
+    canvas.getContext("2d")!.drawImage(img, 0, 0, canvas.width, canvas.height);
+    return await new Promise((resolve) => canvas.toBlob((b) => resolve(b), "image/jpeg", 0.78));
+  } catch {
+    return null;
+  }
+}
+
+// Fallback when the full-size file can't be read from the web view (the app loads the live site,
+// so a local file URL may be off-limits): ask the plugin for large thumbnails instead. It returns
+// the newest N photos, so N reaches back to the oldest candidate.
+async function largeThumbs(assets: Asset[]): Promise<Blob[]> {
+  const quantity = Math.max(...assets.map((a) => a.index)) + 1;
+  const { medias } = await Media.getMedias({
+    quantity,
+    types: "photos",
+    thumbnailWidth: UPLOAD_SIDE,
+    thumbnailHeight: UPLOAD_SIDE,
+    thumbnailQuality: 78,
+    sort: [{ key: "creationDate", ascending: false }],
+  });
+  const wanted = new Set(assets.map((a) => a.identifier));
+  const blobs: Blob[] = [];
+  for (const m of medias) {
+    if (!wanted.has(m.identifier) || !m.data) continue;
+    const bin = atob(m.data.replace(/^data:[^,]*,/, ""));
+    blobs.push(new Blob([Uint8Array.from(bin, (c) => c.charCodeAt(0))], { type: "image/jpeg" }));
+  }
+  return blobs;
+}
+
+let running: Promise<BrownieRun> | null = null;
+
+// `force` = the "Post today now" button: today runs even before the hour and with fewer photos.
+export function runBrownie(opts: { force?: boolean } = {}): Promise<BrownieRun> {
+  running ??= doRun(opts).finally(() => {
+    running = null;
+  });
+  return running;
+}
+
+async function doRun({ force = false }: { force?: boolean }): Promise<BrownieRun> {
+  if (!isBrownieSupported()) return { status: "nothing" };
+  const settings = await getBrownieSettings();
+  if (!settings.enabled && !force) return { status: "nothing" };
+
+  const now = new Date();
+  const today = localDate(now);
+  const since = (await get(KEY.since)) ?? today;
+  const done = await getDone();
+  const days: string[] = [];
+  for (let back = LOOKBACK_DAYS; back >= 0; back--) {
+    const day = localDate(new Date(now.getTime() - back * 86_400_000));
+    if (day < since || done[day] !== undefined) continue;
+    if (day === today && !force && now.getHours() < settings.hour) continue;
+    days.push(day);
+  }
+  if (!days.length) return { status: "nothing" };
+
+  const byDay = await recentPhotosByDay();
+  const posted: BrownieDayResult[] = [];
+  for (const day of days) {
+    const assets = byDay.get(day) ?? [];
+    const lastChance = day <= localDate(new Date(now.getTime() - LOOKBACK_DAYS * 86_400_000));
+    if (!assets.length) {
+      if (lastChance) await markDone(day, "none");
+      continue;
+    }
+    // A thin day may still be syncing in from iCloud: wait, unless it's the last look or a manual run.
+    if (assets.length < MIN_PHOTOS && !lastChance && !(force && day === today)) continue;
+
+    const picks = candidates(assets);
+    let blobs = (await Promise.all(picks.map((a) => shrink(a.identifier)))).filter((b): b is Blob => !!b);
+    if (!blobs.length) blobs = await largeThumbs(picks);
+    if (!blobs.length) continue;
+
+    const form = new FormData();
+    form.set("entryDate", day);
+    if (!settings.notify) form.set("notify", "0");
+    blobs.forEach((b, i) => form.append("photos", b, `brownie-${day}-${i + 1}.jpg`));
+    const res = await fetch("/api/brownie", { method: "POST", body: form, credentials: "include" });
+    if (res.status === 402) return { status: "pro_required" };
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}));
+      return posted.length ? { status: "posted", days: posted } : { status: "error", message: body.error ?? `HTTP ${res.status}` };
+    }
+    const data = await res.json();
+    await markDone(day, data.entryId);
+    posted.push({ date: day, photos: data.photos, hashtags: data.hashtags ?? [], entryId: data.entryId });
+  }
+  return posted.length ? { status: "posted", days: posted } : { status: "nothing" };
+}
+
+// The nightly nudge at the chosen hour. Needs the LocalNotifications plugin, which only ships in
+// app builds that include it — older builds simply run Brownie the next time the app opens.
+async function scheduleReminder(settings: BrownieSettings) {
+  if (!Capacitor.isPluginAvailable("LocalNotifications")) return;
+  const { LocalNotifications } = await import("@capacitor/local-notifications");
+  await LocalNotifications.cancel({ notifications: [{ id: 2121 }] }).catch(() => {});
+  if (!settings.enabled) return;
+  const perm = await LocalNotifications.requestPermissions();
+  if (perm.display !== "granted") return;
+  await LocalNotifications.schedule({
+    notifications: [
+      {
+        id: 2121,
+        title: "Brownie",
+        body: "Tap to share today's photos with your family 📷",
+        schedule: { on: { hour: settings.hour, minute: 0 }, allowWhileIdle: true },
+        extra: { url: "/?brownie=1" },
+      },
+    ],
+  });
+}

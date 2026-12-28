@@ -3,6 +3,19 @@ export type Locale = "en" | "ko" | "zh" | "ja" | "es";
 // Keyed by the English source string itself — no separate key namespace to maintain.
 // Falls back to the English text unchanged if a string isn't in here yet.
 const ko: Record<string, string> = {
+  // Brownie (settings + runner)
+  "Brownie shared {n} photos with your family. Add your words!": "Brownie가 사진 {n}장을 가족에게 올렸어요. 문구를 더해 주세요!",
+  "Brownie is part of Roun Pro.": "Brownie는 Roun Pro 기능이에요.",
+  "No new photos from today yet.": "오늘 새로 찍은 사진이 아직 없어요.",
+  "Something went wrong. Please try again.": "문제가 생겼어요. 다시 시도해 주세요.",
+  "Every night Brownie picks 3-5 of the day's photos, posts them with hashtags and lets your family know. You just add the words.": "Brownie가 매일 밤 그날 사진 중 3~5장을 골라 해시태그와 함께 올리고 가족에게 알려요. 문구만 더하면 돼요.",
+  "Available in the Roun iPhone app.": "Roun 아이폰 앱에서 쓸 수 있어요.",
+  "Brownie is part of Roun Pro. Start your 7-day free trial in Settings.": "Brownie는 Roun Pro 기능이에요. 설정에서 7일 무료 체험을 시작해 보세요.",
+  "Post my photos every day": "매일 내 사진 올리기",
+  "Time": "시간",
+  "Notify my family": "가족에게 알리기",
+  "Brownie is picking photos…": "Brownie가 사진을 고르는 중…",
+  "Post today's photos now": "오늘 사진 지금 올리기",
   // NavBar
   Journal: "저널",
   Feed: "피드",
@@ -326,6 +339,19 @@ const ko: Record<string, string> = {
 };
 
 const zh: Record<string, string> = {
+  // Brownie (settings + runner)
+  "Brownie shared {n} photos with your family. Add your words!": "Brownie 已把 {n} 张照片分享给家人，来写几句话吧！",
+  "Brownie is part of Roun Pro.": "Brownie 是 Roun Pro 功能。",
+  "No new photos from today yet.": "今天还没有新照片。",
+  "Something went wrong. Please try again.": "出了点问题，请重试。",
+  "Every night Brownie picks 3-5 of the day's photos, posts them with hashtags and lets your family know. You just add the words.": "Brownie 每晚从当天照片中挑选 3-5 张，配上话题标签发布并通知家人。你只需写几句话。",
+  "Available in the Roun iPhone app.": "可在 Roun iPhone 应用中使用。",
+  "Brownie is part of Roun Pro. Start your 7-day free trial in Settings.": "Brownie 是 Roun Pro 功能。在设置中开始 7 天免费试用。",
+  "Post my photos every day": "每天发布我的照片",
+  "Time": "时间",
+  "Notify my family": "通知家人",
+  "Brownie is picking photos…": "Brownie 正在挑选照片…",
+  "Post today's photos now": "现在发布今天的照片",
   // NavBar
   Journal: "日记",
   Feed: "动态",
@@ -648,6 +674,19 @@ const zh: Record<string, string> = {
 };
 
 const ja: Record<string, string> = {
+  // Brownie (settings + runner)
+  "Brownie shared {n} photos with your family. Add your words!": "Brownie が写真を{n}枚家族に共有しました。ひとこと添えてください！",
+  "Brownie is part of Roun Pro.": "Brownie は Roun Pro の機能です。",
+  "No new photos from today yet.": "今日の新しい写真はまだありません。",
+  "Something went wrong. Please try again.": "問題が発生しました。もう一度お試しください。",
+  "Every night Brownie picks 3-5 of the day's photos, posts them with hashtags and lets your family know. You just add the words.": "Brownie が毎晩その日の写真から3〜5枚を選び、ハッシュタグ付きで投稿して家族に知らせます。あなたは言葉を添えるだけ。",
+  "Available in the Roun iPhone app.": "Roun の iPhone アプリで使えます。",
+  "Brownie is part of Roun Pro. Start your 7-day free trial in Settings.": "Brownie は Roun Pro の機能です。設定から7日間の無料体験を始めましょう。",
+  "Post my photos every day": "毎日写真を投稿する",
+  "Time": "時間",
+  "Notify my family": "家族に知らせる",
+  "Brownie is picking photos…": "Brownie が写真を選んでいます…",
+  "Post today's photos now": "今日の写真を今すぐ投稿",
   // NavBar
   Journal: "日記",
   Feed: "フィード",
@@ -971,6 +1010,19 @@ const ja: Record<string, string> = {
 };
 
 const es: Record<string, string> = {
+  // Brownie (settings + runner)
+  "Brownie shared {n} photos with your family. Add your words!": "Brownie compartió {n} fotos con tu familia. ¡Añade tus palabras!",
+  "Brownie is part of Roun Pro.": "Brownie es parte de Roun Pro.",
+  "No new photos from today yet.": "Todavía no hay fotos nuevas de hoy.",
+  "Something went wrong. Please try again.": "Algo salió mal. Inténtalo de nuevo.",
+  "Every night Brownie picks 3-5 of the day's photos, posts them with hashtags and lets your family know. You just add the words.": "Cada noche Brownie elige 3-5 fotos del día, las publica con hashtags y avisa a tu familia. Tú solo añades las palabras.",
+  "Available in the Roun iPhone app.": "Disponible en la app de Roun para iPhone.",
+  "Brownie is part of Roun Pro. Start your 7-day free trial in Settings.": "Brownie es parte de Roun Pro. Empieza tu prueba gratis de 7 días en Ajustes.",
+  "Post my photos every day": "Publicar mis fotos cada día",
+  "Time": "Hora",
+  "Notify my family": "Avisar a mi familia",
+  "Brownie is picking photos…": "Brownie está eligiendo fotos…",
+  "Post today's photos now": "Publicar las fotos de hoy ahora",
   // NavBar
   Journal: "Diario",
   Feed: "Novedades",
