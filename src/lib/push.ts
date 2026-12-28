@@ -1,6 +1,7 @@
 import * as Sentry from "@sentry/nextjs";
 import webpush from "web-push";
 import { deletePushSubscription, listOtherFamilyPushSubscriptions } from "@/db/queries";
+import { APNS_PREFIX, sendApns } from "./apns";
 
 const vapidPublicKey = process.env.VAPID_PUBLIC_KEY;
 const vapidPrivateKey = process.env.VAPID_PRIVATE_KEY;
@@ -16,9 +17,27 @@ export async function notifyFamily(
   payload: { title: string; body: string; url?: string },
   visibility?: "everyone" | "inner",
 ) {
-  if (!vapidPublicKey || !vapidPrivateKey || !vapidSubject) return;
+  const all = await listOtherFamilyPushSubscriptions(familyId, excludeUserId, visibility);
+  const native = all.filter((s) => s.endpoint.startsWith(APNS_PREFIX));
+  const subscriptions = all.filter((s) => !s.endpoint.startsWith(APNS_PREFIX));
 
-  const subscriptions = await listOtherFamilyPushSubscriptions(familyId, excludeUserId, visibility);
+  // iPhone app (APNs). Tokens Apple says are gone get dropped like expired web subscriptions.
+  if (native.length) {
+    try {
+      const results = await sendApns(native.map((s) => s.endpoint.slice(APNS_PREFIX.length)), payload);
+      await Promise.all(
+        [...results].map(async ([token, r]) => {
+          if (r.ok) return;
+          if (r.gone) await deletePushSubscription(APNS_PREFIX + token);
+          else Sentry.captureMessage(`APNs ${r.status} ${r.reason ?? ""}`, { level: "warning" });
+        }),
+      );
+    } catch (err) {
+      Sentry.captureException(err, { tags: { feature: "apns" } });
+    }
+  }
+
+  if (!vapidPublicKey || !vapidPrivateKey || !vapidSubject) return;
   const json = JSON.stringify(payload);
 
   await Promise.all(
