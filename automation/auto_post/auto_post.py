@@ -33,6 +33,8 @@ TOWER_DIR = HOME / ".slstudio" / "tower"
 MIN_PICK, MAX_PICK, FALLBACK_PICK = 3, 5, 4
 LOOKBACK_DAYS = 3  # iCloud 가 늦게 올라와도 찍은 날짜 그대로 그날 글로 올리려고 지난 3일을 매번 다시 본다
 MAX_CANDIDATES = 12
+MAX_LATE_ADD = 2  # 이미 올린 날에 늦게 온 사진은 한 번에 최대 2장까지 더함
+MAX_LATE_TOTAL = 4  # 한 글에 늦게 더하는 사진은 모두 합쳐 최대 4장
 BURST_SECONDS = 20  # 20초 안에 연달아 찍은 건 같은 장면으로 보고 점수 높은 한 장만 후보로
 
 
@@ -212,7 +214,6 @@ def ai_pick(thumbs, day):
     if os.environ.get("ROUN_AUTOPOST_REGATE") == "1" and not tower_allows():
         log("타워 게이트(밀린 작업 중 재확인): 넘김 → 모델 없이 점수 순")
         return None
-    claude = shutil.which("claude") or str(HOME / ".npm-global" / "bin" / "claude")
     listing = "\n".join(f"{i}: {t}" for i, t in enumerate(thumbs))
     prompt = (
         f"아기 성장 일기 앱에 {day} 하루치 사진을 올리려고 해. 아래 후보 사진 파일을 Read 로 하나씩 다 보고, "
@@ -221,25 +222,48 @@ def ai_pick(thumbs, day):
         f"후보가 {MIN_PICK}장보다 적으면 쓸 만한 것만.\n\n{listing}\n\n"
         f'마지막 줄에 JSON 한 줄만: {{"picks": [번호, ...]}}'
     )
+    picks = ask_claude(prompt, "picks", len(thumbs), Path(thumbs[0]).parent)
+    return picks[:MAX_PICK] if picks else None
+
+
+def ai_pick_late(existing, new, day):
+    """이미 올린 그날 글(existing 썸네일)에 늦게 들어온 사진(new) 중 더할 만한 것 0~MAX_LATE_ADD 장. 모르면 None."""
+    if os.environ.get("ROUN_AUTOPOST_NO_AI") == "1":
+        return None
+    listing = "\n".join(f"이미 올림: {t}" for t in existing) + "\n\n" + "\n".join(f"{i}: {t}" for i, t in enumerate(new))
+    prompt = (
+        f"아기 성장 일기 앱에 {day} 글을 이미 올렸는데, 그날 찍은 사진이 늦게 더 들어왔어(저녁 늦게 찍었거나 iCloud 가 늦음). "
+        f"'이미 올림' 사진과 번호 붙은 새 사진을 Read 로 다 보고, 새 사진 중 그날 글에 더할 가치가 있는 것만 골라 "
+        f"(최대 {MAX_LATE_ADD}장). 이미 올린 것과 다른 장면이고, 아이가 잘 보이고, 초점이 맞은 것만. 비슷하거나 애매하면 고르지 마. "
+        f"하나도 없으면 빈 목록.\n\n{listing}\n\n"
+        f'마지막 줄에 JSON 한 줄만: {{"add": [번호, ...]}}'
+    )
+    picks = ask_claude(prompt, "add", len(new), Path(new[0]).parent, allow_empty=True)
+    return None if picks is None else picks[:MAX_LATE_ADD]
+
+
+def ask_claude(prompt, key, n, cwd, allow_empty=False):
+    """claude -p 를 불러 마지막 JSON 의 key 목록(0..n-1 번호)을 받는다. 실패하면 None."""
+    claude = shutil.which("claude") or str(HOME / ".npm-global" / "bin" / "claude")
     try:
         r = subprocess.run(
             ["perl", "-e", "alarm shift; exec @ARGV", "600", claude, "-p", prompt, "--model", "sonnet",
              "--tools", "Read", "--allowedTools", "Read", "--no-session-persistence"],
-            capture_output=True, text=True, timeout=660, cwd=str(Path(thumbs[0]).parent),
+            capture_output=True, text=True, timeout=660, cwd=str(cwd),
         )
-        m = re.findall(r"\{[^{}]*\"picks\"[^{}]*\}", r.stdout)
+        m = re.findall(r"\{[^{}]*\"" + key + r"\"[^{}]*\}", r.stdout)
         if not m:
-            log(f"claude 응답에 picks 없음: {r.stdout[-300:]} {r.stderr[-300:]}")
+            log(f"claude 응답에 {key} 없음: {r.stdout[-300:]} {r.stderr[-300:]}")
             return None
-        picks = [i for i in json.loads(m[-1])["picks"] if isinstance(i, int) and 0 <= i < len(thumbs)]
-        picks = list(dict.fromkeys(picks))[:MAX_PICK]
-        return picks or None
+        picks = [i for i in json.loads(m[-1])[key] if isinstance(i, int) and 0 <= i < n]
+        picks = list(dict.fromkeys(picks))
+        return picks if (picks or allow_empty) else None
     except Exception as e:  # noqa: BLE001
-        log(f"claude 선택 실패: {e}")
+        log(f"claude 실패: {e}")
         return None
 
 
-def post(cfg, files, day):
+def post(cfg, files, day, append_to=None):
     boundary = uuid.uuid4().hex
     parts = []
 
@@ -247,6 +271,8 @@ def post(cfg, files, day):
         parts.append(f'--{boundary}\r\nContent-Disposition: form-data; name="{name}"\r\n\r\n{value}\r\n'.encode())
 
     field("entryDate", day.isoformat())
+    if append_to:
+        field("appendTo", str(append_to))  # 이미 올린 그날 글에 사진 더하기
     if os.environ.get("ROUN_AUTOPOST_QUIET") == "1":
         field("notify", "0")  # 밀린 날 채우기: 가족 푸시 30번 대신 끝에 요약 한 번
     if cfg.get("child_ids"):
@@ -315,12 +341,69 @@ def process_day(day, cfg, state, args, final):
         res = post(cfg, [c[1] for c in chosen], day)
         log(f"{day} 게시 완료: {res}")
         state["posted"][day.isoformat()] = {"entryId": res.get("entryId"), "photos": res.get("photos"),
-                                            "uuids": [c[0].uuid for c in chosen]}
+                                            "uuids": [c[0].uuid for c in chosen],
+                                            "seen": [p.uuid for p, _ in ranked]}
         STATE.write_text(json.dumps(state, ensure_ascii=False, indent=1))
         return res
     finally:
         if workdir:
             shutil.rmtree(workdir, ignore_errors=True)
+
+
+def add_late_photos(day, cfg, state, args):
+    """이미 올린 날에 그 뒤로 들어온 사진(밤 9시 이후 촬영, iCloud 지각)을 보고, 더할 만하면 그 글에 추가."""
+    rec = state["posted"][day.isoformat()]
+    ranked = todays_photos(day, cfg.get("prefer_persons") or [])
+    if "seen" not in rec:  # 이 기능 전에 올린 날: 지금 있는 걸 본 것으로 치고 다음부터 비교
+        if not args.dry_run:
+            rec["seen"] = [p.uuid for p, _ in ranked]
+            STATE.write_text(json.dumps(state, ensure_ascii=False, indent=1))
+        return None
+    seen = set(rec["seen"])
+    new = [(p, s) for p, s in ranked if p.uuid not in seen]
+    if not new:
+        return None
+    if rec.get("late_added", 0) >= MAX_LATE_TOTAL or not rec.get("entryId"):
+        if not args.dry_run:
+            rec["seen"] = sorted(seen | {p.uuid for p, _ in new})
+            STATE.write_text(json.dumps(state, ensure_ascii=False, indent=1))
+        return None
+    log(f"{day}: 올린 뒤 새로 들어온 사진 {len(new)}장 → 더할지 보기")
+    existing = [p for p, _ in ranked if p.uuid in set(rec.get("uuids", []))]
+    workdir = Path(tempfile.mkdtemp(prefix="roun-autopost-late-"))
+    try:
+        ex_thumbs = [str(to_jpeg(p.path, workdir / f"old_{i}.jpg", 640, 70)) for i, p in enumerate(existing[:MAX_PICK])]
+        cands = []
+        for i, (p, _s) in enumerate(new[:8]):
+            try:
+                cands.append((p, to_jpeg(p.path, workdir / f"full_{i}.jpg", 1600, 80),
+                              to_jpeg(p.path, workdir / f"new_{len(cands)}.jpg", 640, 70)))
+            except subprocess.CalledProcessError:
+                continue
+        if not cands:
+            return None
+        picks = ai_pick_late(ex_thumbs, [str(c[2]) for c in cands], day)
+        if picks is None:
+            log(f"{day}: AI 판단 못 함 → 다음 차례에 다시")
+            return None  # seen 갱신 안 함: 다음 차례에 다시 본다
+        room = MAX_LATE_TOTAL - rec.get("late_added", 0)
+        chosen = [cands[i] for i in picks][:room]
+        res = None
+        if chosen and not args.dry_run:
+            res = post(cfg, [str(c[1]) for c in chosen], day, append_to=rec["entryId"])
+            rec["late_added"] = rec.get("late_added", 0) + (res.get("added") or 0)
+            rec["uuids"] = rec.get("uuids", []) + [c[0].uuid for c in chosen]
+            log(f"{day}: 늦게 온 사진 {res.get('added')}장 추가")
+        elif chosen:
+            log(f"{day} (미리보기) 더할 사진: " + ", ".join(c[0].original_filename for c in chosen))
+        else:
+            log(f"{day}: 늦게 온 사진 중 더할 만한 것 없음")
+        if not args.dry_run:
+            rec["seen"] = sorted(seen | {p.uuid for p, _ in new})
+            STATE.write_text(json.dumps(state, ensure_ascii=False, indent=1))
+        return res
+    finally:
+        shutil.rmtree(workdir, ignore_errors=True)
 
 
 def main():
@@ -367,9 +450,16 @@ def main():
     else:
         days = [today - dt.timedelta(days=n) for n in range(lookback, -1, -1)]  # 오래된 날부터
 
-    posted = []
+    posted, late = [], []
     for day in days:
         if day.isoformat() in state["posted"] and not args.force:
+            if (today - day).days <= lookback:
+                try:
+                    res = add_late_photos(day, cfg, state, args)
+                    if res and res.get("added"):
+                        late.append((day, res))
+                except Exception as e:  # noqa: BLE001
+                    log(f"{day} 늦은 사진 확인 실패: {e}")
             continue
         # 사람이 직접 쓴 글이 있는 날도 자동 글은 따로 하루 한 번 올린다(2026-12-27 사용자 지시).
         # 건너뛰고 싶으면 설정에 "skip_days_with_posts": true
@@ -397,14 +487,17 @@ def main():
         n_photos = sum(r.get("photos") or 0 for _, r in posted)
         push("🌱 로운 밀린 사진 올렸어요",
              f"{first.month}/{first.day}~{last.month}/{last.day} 중 {len(posted)}일, 사진 {n_photos}장 — 문구를 써 주세요")
-    elif posted:
+    elif posted or late:
         lines = []
         for day, res in posted:
             label = "오늘" if day == today else f"{day.month}/{day.day}"
             tags = " ".join(res.get("hashtags") or [])
             lines.append(f"{label} {res.get('photos')}장{(' ' + tags) if tags else ''}")
-        title = "🌱 로운 오늘 사진 올렸어요" if posted[-1][0] == today and len(posted) == 1 else "🌱 로운 사진 올렸어요"
-        push(title, " · ".join(lines) + " — 문구를 써 주세요")
+        for day, res in late:
+            lines.append(f"{day.month}/{day.day} 글에 늦게 온 사진 {res.get('added')}장 추가")
+        title = ("🌱 로운 오늘 사진 올렸어요" if posted and posted[-1][0] == today and len(posted) == 1 and not late
+                 else "🌱 로운 사진 올렸어요")
+        push(title, " · ".join(lines) + (" — 문구를 써 주세요" if posted else ""))
     return 0
 
 
