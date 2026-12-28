@@ -3,6 +3,7 @@ import { put } from "@vercel/blob";
 import { revalidatePath } from "next/cache";
 import { NextResponse } from "next/server";
 import {
+  appendPhotosToEntry,
   createJournalEntry,
   createNotificationForUser,
   createNotificationsForFamily,
@@ -48,7 +49,8 @@ export async function GET(request: Request) {
 // gets the usual new-entry push/bell (2026-12-27 owner's call), plus a Mac-side push to the parent.
 //
 // multipart/form-data: photos (1-5 files, resized JPEG), entryDate? (YYYY-MM-DD, default today in
-// the family's timezone), childIds? ("1,2", default every kid of type "child", else every kid).
+// the family's timezone), childIds? ("1,2", default every kid of type "child", else every kid),
+// appendTo? (an entry id: add the photos to that auto-post instead of creating a new one).
 export async function POST(request: Request) {
   const authorized = await authorizeAutoPost(request);
   if (authorized.error) return authorized.error;
@@ -101,6 +103,29 @@ export async function POST(request: Request) {
 
   const bytes = await Promise.all(files.map(async (f) => new Uint8Array(await f.arrayBuffer())));
 
+  const uploaded = await Promise.all(
+    files.map(async (f, i) => {
+      const ext = f.type === "image/png" ? "png" : f.type === "image/webp" ? "webp" : "jpg";
+      const blob = await put(`auto-post/${entryDate}-${i + 1}.${ext}`, Buffer.from(bytes[i]), {
+        access: "public",
+        addRandomSuffix: true,
+        contentType: f.type,
+      });
+      return { url: blob.url, sizeBytes: f.size };
+    }),
+  );
+
+  // Late photos for a day already auto-posted (taken after the evening run, or synced late from
+  // iCloud): add them to that entry instead of making a second post. No hashtags, no notification.
+  const appendTo = Number(form.get("appendTo") ?? 0);
+  if (appendTo > 0) {
+    const added = await appendPhotosToEntry(appendTo, familyId, user.id, uploaded);
+    if (added === null) return NextResponse.json({ error: "Entry not found" }, { status: 404 });
+    revalidatePath("/");
+    revalidatePath("/feed");
+    return NextResponse.json({ entryId: appendTo, entryDate, added, url: `/feed?entry=${appendTo}` });
+  }
+
   let hashtags: string[] = [];
   try {
     hashtags = await generateHashtags({
@@ -113,18 +138,6 @@ export async function POST(request: Request) {
     // Still post the photos — the parent is about to write the text anyway.
     Sentry.captureException(err, { tags: { feature: "auto-post" } });
   }
-
-  const uploaded = await Promise.all(
-    files.map(async (f, i) => {
-      const ext = f.type === "image/png" ? "png" : f.type === "image/webp" ? "webp" : "jpg";
-      const blob = await put(`auto-post/${entryDate}-${i + 1}.${ext}`, Buffer.from(bytes[i]), {
-        access: "public",
-        addRandomSuffix: true,
-        contentType: f.type,
-      });
-      return { url: blob.url, sizeBytes: f.size };
-    }),
-  );
 
   const entry = await createJournalEntry({
     familyId,

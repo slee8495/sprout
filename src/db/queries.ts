@@ -879,3 +879,24 @@ export async function createNotificationForUser(
 ) {
   await db.insert(notifications).values({ familyId, recipientId, actorId: recipientId, ...payload });
 }
+
+// Auto-post late photos: add photos to an entry the token owner wrote, keeping the 10-photo cap
+// the entry form enforces. Returns how many were added, or null when the entry isn't theirs.
+export async function appendPhotosToEntry(
+  entryId: number,
+  familyId: number,
+  authorId: number,
+  newPhotos: PhotoInput[],
+): Promise<number | null> {
+  const entry = await db.query.journalEntries.findFirst({
+    where: and(eq(journalEntries.id, entryId), eq(journalEntries.familyId, familyId), eq(journalEntries.authorId, authorId)),
+    with: { photos: { columns: { id: true } } },
+  });
+  if (!entry) return null;
+  const room = Math.max(0, 10 - entry.photos.length);
+  const toAdd = newPhotos.slice(0, room);
+  if (toAdd.length) {
+    await db.insert(photos).values(toAdd.map((p) => ({ entryId, url: p.url, sizeBytes: p.sizeBytes ?? null })));
+  }
+  return toAdd.length;
+}
