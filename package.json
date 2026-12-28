@@ -27,6 +27,7 @@
     "@capacitor/ios": "^8.5.0",
     "@capacitor/local-notifications": "^8.3.2",
     "@capacitor/preferences": "^8.0.1",
+    "@capacitor/push-notifications": "^8.1.4",
     "@react-pdf/renderer": "^4.6.1",
     "@revenuecat/purchases-capacitor": "^13.4.2",
     "@sentry/nextjs": "^10.69.0",

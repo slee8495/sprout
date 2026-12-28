@@ -218,6 +218,14 @@ export async function subscribeToPush(input: z.infer<typeof pushSubscriptionSche
   });
 }
 
+// The Roun iPhone app's APNs device token (from @capacitor/push-notifications), stored beside web
+// push subscriptions as endpoint `apns:<token>`; push.ts sends those through Apple directly.
+export async function registerNativePushToken(token: string) {
+  const { userId } = await requireSession();
+  const clean = z.string().regex(/^[0-9a-fA-F]{32,200}$/).parse(token);
+  await savePushSubscription({ userId, endpoint: `apns:${clean.toLowerCase()}`, p256dh: "", auth: "" });
+}
+
 export async function unsubscribeFromPush(endpoint: string) {
   await requireSession();
   await deletePushSubscription(endpoint);

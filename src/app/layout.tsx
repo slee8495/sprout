@@ -8,6 +8,7 @@ import { AdClickTracker } from "./AdClickTracker";
 import { MobileAuthListener } from "./MobileAuthListener";
 import { NavBar } from "./NavBar";
 import { BrownieRunner } from "./BrownieRunner";
+import { NativePush } from "./NativePush";
 import { PushNotifications } from "./PushNotifications";
 import { SettingsProvider } from "./SettingsProvider";
 import { TrackingConsent } from "./TrackingConsent";
@@ -82,6 +83,7 @@ export default async function RootLayout({
           <NavBar />
           {session?.user?.familyId && <PushNotifications />}
           {session?.user?.familyId && <BrownieRunner />}
+          {session?.user?.familyId && <NativePush />}
           <div className="app-scroll flex flex-1 flex-col" style={{ paddingTop: "var(--navbar-height, 0px)" }}>
             {children}
           </div>
