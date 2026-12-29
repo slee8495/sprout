@@ -74,20 +74,41 @@ function sendOne(session: ClientHttp2Session, deviceToken: string, body: string)
 export async function sendApns(
   deviceTokens: string[],
   payload: { title: string; body: string; url?: string },
+  badges?: Map<string, number>,
 ): Promise<Map<string, ApnsResult>> {
   const results = new Map<string, ApnsResult>();
   if (!deviceTokens.length || !apnsConfigured()) return results;
-  const body = JSON.stringify({
-    aps: { alert: { title: payload.title, body: payload.body }, sound: "default" },
-    url: payload.url,
-  });
   const session = connect(HOST);
   try {
     await Promise.all(
       deviceTokens.map(async (t) => {
+        const badge = badges?.get(t);
+        const body = JSON.stringify({
+          aps: {
+            alert: { title: payload.title, body: payload.body },
+            sound: "default",
+            ...(badge !== undefined ? { badge } : {}),
+          },
+          url: payload.url,
+        });
         results.set(t, await sendOne(session, t, body));
       }),
     );
+  } finally {
+    session.close();
+  }
+  return results;
+}
+
+// Badge-only update (no alert, no sound): keeps the app-icon number in step with the bell after
+// notifications are read. Apple accepts it as an alert-type push carrying only `badge`.
+export async function sendApnsBadge(deviceTokens: string[], badge: number): Promise<Map<string, ApnsResult>> {
+  const results = new Map<string, ApnsResult>();
+  if (!deviceTokens.length || !apnsConfigured()) return results;
+  const session = connect(HOST);
+  try {
+    const body = JSON.stringify({ aps: { badge } });
+    await Promise.all(deviceTokens.map(async (t) => results.set(t, await sendOne(session, t, body))));
   } finally {
     session.close();
   }
