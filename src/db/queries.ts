@@ -935,3 +935,35 @@ export async function updateBackfill(id: number, familyId: number, patch: { curs
     })
     .where(and(eq(brownieBackfills.id, id), eq(brownieBackfills.familyId, familyId)));
 }
+
+// Photo export: every photo on the family's published entries within [from, to] (inclusive
+// YYYY-MM-DD), oldest first, respecting the viewer's visibility tier like the feed does.
+export function listPhotosForExport(familyId: number, from: string, to: string, viewerTier?: MemberTier) {
+  return db
+    .select({ entryDate: journalEntries.entryDate, url: photos.url, id: photos.id })
+    .from(photos)
+    .innerJoin(journalEntries, eq(journalEntries.id, photos.entryId))
+    .where(
+      and(
+        eq(journalEntries.familyId, familyId),
+        eq(journalEntries.isDraft, false),
+        sql`${journalEntries.entryDate} >= ${from} and ${journalEntries.entryDate} <= ${to}`,
+        visibilityFilter(viewerTier),
+      ),
+    )
+    .orderBy(journalEntries.entryDate, photos.id);
+}
+
+// Months that have photos, with counts — the export screen's list.
+export function listPhotoMonths(familyId: number, viewerTier?: MemberTier) {
+  return db
+    .select({
+      month: sql<string>`to_char(${journalEntries.entryDate}, 'YYYY-MM')`,
+      count: sql<number>`count(*)::int`,
+    })
+    .from(photos)
+    .innerJoin(journalEntries, eq(journalEntries.id, photos.entryId))
+    .where(and(eq(journalEntries.familyId, familyId), eq(journalEntries.isDraft, false), visibilityFilter(viewerTier)))
+    .groupBy(sql`1`)
+    .orderBy(sql`1 desc`);
+}
