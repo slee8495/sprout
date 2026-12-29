@@ -1,9 +1,10 @@
 import * as Sentry from "@sentry/nextjs";
 import { NextResponse } from "next/server";
 import { auth } from "@/auth";
-import { getUserById, isFamilyPaid } from "@/db/queries";
+import { getBackfill, getUserById, isFamilyPaid } from "@/db/queries";
 import { pickPhotos } from "@/lib/ai/pickPhotos";
 import { publishAutoPost } from "@/lib/autoPostPublish";
+import { backfillStart, ensureBackfillTable, isBackfillKind } from "@/lib/backfill";
 import { isReviewAccount } from "@/lib/brownieLaunch";
 
 export const maxDuration = 120;
@@ -27,11 +28,23 @@ export async function POST(request: Request) {
   if (user.role === "viewer") {
     return NextResponse.json({ error: "View-only members can't post" }, { status: 403 });
   }
-  if (!isReviewAccount(user.email) && !(await isFamilyPaid(user.familyId))) {
+  const form = await request.formData();
+
+  // backfill=<run id>: a day from a "fill in the past" run. A purchased run works without Pro (it
+  // was paid for); the free 90-day run, and the daily post, need Pro.
+  const backfillId = Number(form.get("backfill") ?? 0) || null;
+  let run: Awaited<ReturnType<typeof getBackfill>> | null = null;
+  if (backfillId) {
+    await ensureBackfillTable();
+    run = await getBackfill(backfillId, user.familyId);
+    if (!run || run.completedAt || !isBackfillKind(run.kind)) {
+      return NextResponse.json({ error: "Backfill not available" }, { status: 404 });
+    }
+  }
+  if ((!run || run.kind === "90d") && !isReviewAccount(user.email) && !(await isFamilyPaid(user.familyId))) {
     return NextResponse.json({ error: "Brownie is part of Roun Pro", code: "pro_required" }, { status: 402 });
   }
 
-  const form = await request.formData();
   const files = form.getAll("photos").filter((f): f is File => f instanceof File && f.size > 0);
   if (!files.length) return NextResponse.json({ error: "No photos" }, { status: 400 });
   if (files.length > MAX_CANDIDATES) {
@@ -45,23 +58,34 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "entryDate must be YYYY-MM-DD" }, { status: 400 });
   }
 
+  if (run && isBackfillKind(run.kind)) {
+    const start = backfillStart(run.kind, run.createdAt.toISOString().slice(0, 10));
+    if (entryDate < start || entryDate >= run.createdAt.toISOString().slice(0, 10)) {
+      return NextResponse.json({ error: "Date outside this backfill" }, { status: 400 });
+    }
+  }
+
   const candidates = await Promise.all(
     files.map(async (f) => ({ bytes: new Uint8Array(await f.arrayBuffer()), type: f.type })),
   );
 
   let picks: number[];
   try {
-    picks = await pickPhotos({ entryDate, images: candidates.map((c) => c.bytes) });
+    picks = await pickPhotos({ entryDate, images: candidates.map((c) => c.bytes), allowNone: !!run });
   } catch (err) {
     Sentry.captureException(err, { tags: { feature: "brownie" } });
     picks = candidates.slice(0, 4).map((_, i) => i);
   }
 
+  // Backfill day with no child or pet in any photo: nothing to post.
+  if (run && !picks.length) return NextResponse.json({ skipped: true, entryDate, candidates: candidates.length });
+
   const result = await publishAutoPost({
     user: { id: user.id, familyId: user.familyId, locale: user.locale },
     photos: picks.map((i) => candidates[i]),
     entryDate,
-    notify: form.get("notify") !== "0",
+    // Backfilled days never ping the family: a year of old days would be hundreds of pushes.
+    notify: !run && form.get("notify") !== "0",
   });
   return result.ok
     ? NextResponse.json({ ...result.data, candidates: candidates.length })

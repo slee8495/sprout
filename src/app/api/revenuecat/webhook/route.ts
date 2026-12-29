@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
-import { incrementStorageAddon, updateFamilyBilling } from "@/db/queries";
+import { createBackfill, incrementStorageAddon, updateFamilyBilling } from "@/db/queries";
+import { ensureBackfillTable, kindForProduct } from "@/lib/backfill";
 import type { billingSourceEnum, subscriptionStatusEnum } from "@/db/schema";
 import { STORAGE_ADDON_BYTES } from "@/lib/storage";
 
@@ -23,6 +24,8 @@ type RevenueCatEvent = {
   expiration_at_ms?: number | null;
   product_id?: string;
   period_type?: string;
+  transaction_id?: string;
+  id?: string;
 };
 
 // The app identifies a family to RevenueCat as `family_<id>` (see src/lib/nativePurchases.ts).
@@ -83,6 +86,14 @@ export async function POST(request: Request) {
     // Answer 200 so RevenueCat stops retrying something that will never succeed.
     console.warn("[revenuecat] event with no family id", event.type, event.app_user_id);
     return NextResponse.json({ received: true, ignored: "no family id" });
+  }
+
+  // Brownie backfill (1/2/3 years): a one-time purchase that becomes a run the phone carries out.
+  const backfillKind = kindForProduct(event.product_id);
+  if (event.type === "NON_RENEWING_PURCHASE" && backfillKind) {
+    await ensureBackfillTable();
+    await createBackfill(familyId, backfillKind, event.transaction_id ?? event.id ?? null);
+    return NextResponse.json({ received: true });
   }
 
   if (event.type === "NON_RENEWING_PURCHASE" && isStorageAddon(event.product_id)) {

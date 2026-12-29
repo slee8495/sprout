@@ -78,6 +78,7 @@ export default async function SettingsPage() {
       {BROWNIE_LIVE || isAdmin(session?.user?.email) || isReviewAccount(session?.user?.email) ? (
         role !== "viewer" && (
           <BrownieCard
+            familyId={familyId}
             isPaid={isPaidStatus(billing.subscriptionStatus) || isReviewAccount(session?.user?.email)}
           />
         )
