@@ -11,6 +11,7 @@ import {
   type BrownieSettings,
 } from "@/lib/brownie";
 import { useSettings } from "../SettingsProvider";
+import { BrownieBackfill } from "./BrownieBackfill";
 
 const HOURS = [18, 19, 20, 21, 22, 23];
 
@@ -20,7 +21,7 @@ function subscribeToNothing() {
 
 // Brownie (Roun Pro): every night it picks 3-5 of the day's photos, posts them with hashtags and
 // lets the family know — the parent only adds the words. Settings live on this phone.
-export function BrownieCard({ isPaid }: { isPaid: boolean }) {
+export function BrownieCard({ isPaid, familyId }: { isPaid: boolean; familyId: number }) {
   const { t } = useSettings();
   const supported = useSyncExternalStore(subscribeToNothing, isBrownieSupported, () => false);
   const [settings, setSettings] = useState<BrownieSettings>({ enabled: false, notify: true, hour: DEFAULT_HOUR });
@@ -126,6 +127,7 @@ export function BrownieCard({ isPaid }: { isPaid: boolean }) {
         </>
       )}
       {message && <p className="text-xs text-brand-700 dark:text-brand-300">{message}</p>}
+      {supported && <BrownieBackfill familyId={familyId} isPaid={isPaid} />}
     </section>
   );
 }

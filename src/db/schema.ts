@@ -173,6 +173,20 @@ export const pushSubscriptions = pgTable("push_subscriptions", {
 // In-app notification history — separate from (and always written alongside) the fire-and-forget
 // web push in src/lib/push.ts, so the bell icon has something to show even for members who never
 // enabled push or whose push subscription has since expired.
+// Brownie "fill in the past" runs: Pro's one free 90-day backfill, or a purchased 1/2/3-year one
+// (App Store consumable, recorded by the RevenueCat webhook). The phone walks the range day by
+// day and keeps `cursor` (the last day handled) so a run survives the app closing.
+// Created at runtime by ensureBackfillTable() (src/lib/backfill.ts) — no migration step needed.
+export const brownieBackfills = pgTable("brownie_backfills", {
+  id: serial("id").primaryKey(),
+  familyId: integer("family_id").notNull().references(() => families.id),
+  kind: varchar("kind", { length: 8 }).notNull(),
+  transactionId: text("transaction_id").unique(),
+  cursor: date("cursor"),
+  completedAt: timestamp("completed_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+});
+
 export const notifications = pgTable("notifications", {
   id: serial("id").primaryKey(),
   familyId: integer("family_id").notNull().references(() => families.id),

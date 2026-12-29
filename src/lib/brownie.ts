@@ -51,7 +51,7 @@ export async function saveBrownieSettings(next: BrownieSettings) {
   await scheduleReminder(next);
 }
 
-function localDate(d: Date): string {
+export function localDate(d: Date): string {
   const p = (n: number) => String(n).padStart(2, "0");
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
 }
@@ -73,7 +73,7 @@ async function markDone(date: string, value: number | "none") {
   await Preferences.set({ key: KEY.done, value: JSON.stringify(done) });
 }
 
-type Asset = { identifier: string; time: number; index: number };
+export type Asset = { identifier: string; time: number; index: number };
 
 // One cheap listing (tiny thumbnails) of recent photos, grouped by the local day they were taken.
 async function recentPhotosByDay(): Promise<Map<string, Asset[]>> {
@@ -100,7 +100,7 @@ async function recentPhotosByDay(): Promise<Map<string, Asset[]>> {
 }
 
 // Bursts collapse to one shot; then up to 12 spread evenly over the day for the server to judge.
-function candidates(assets: Asset[]): Asset[] {
+export function candidates(assets: Asset[]): Asset[] {
   const sorted = [...assets].sort((a, b) => a.time - b.time);
   const scenes: Asset[][] = [];
   for (const a of sorted) {
@@ -114,7 +114,7 @@ function candidates(assets: Asset[]): Asset[] {
   return Array.from({ length: MAX_CANDIDATES }, (_, i) => picks[Math.floor(i * step)]);
 }
 
-async function shrink(identifier: string): Promise<Blob | null> {
+export async function shrink(identifier: string): Promise<Blob | null> {
   try {
     const { path } = await Media.getMediaByIdentifier({ identifier });
     const img = new Image();
@@ -134,7 +134,7 @@ async function shrink(identifier: string): Promise<Blob | null> {
 // Fallback when the full-size file can't be read from the web view (the app loads the live site,
 // so a local file URL may be off-limits): ask the plugin for large thumbnails instead. It returns
 // the newest N photos, so N reaches back to the oldest candidate.
-async function largeThumbs(assets: Asset[]): Promise<Blob[]> {
+export async function largeThumbs(assets: Asset[]): Promise<Blob[]> {
   const quantity = Math.max(...assets.map((a) => a.index)) + 1;
   const { medias } = await Media.getMedias({
     quantity,

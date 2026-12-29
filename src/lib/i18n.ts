@@ -3,6 +3,22 @@ export type Locale = "en" | "ko" | "zh" | "ja" | "es";
 // Keyed by the English source string itself — no separate key namespace to maintain.
 // Falls back to the English text unchanged if a string isn't in here yet.
 const ko: Record<string, string> = {
+  // Brownie backfill
+  "Fill in the past": "밀린 기록 채우기",
+  "Fell behind? Brownie can post the days you missed, one entry per day, from the photos already on your phone. Days you already posted are left alone.": "기록이 밀렸나요? Brownie가 폰에 있는 사진으로 빠진 날을 하루 한 글씩 채워 드려요. 이미 쓴 날은 건드리지 않아요.",
+  "the last 90 days": "지난 90일",
+  "the last year": "지난 1년",
+  "the last 2 years": "지난 2년",
+  "the last 3 years": "지난 3년",
+  "Fill in {range}": "{range} 채우기",
+  "Continue filling in {range}": "{range} 이어서 채우기",
+  "Fill in the last 90 days — free with Pro": "지난 90일 채우기 — Pro 무료",
+  "One-time purchase, charged to your Apple Account. Each purchase fills in that period once.": "한 번 결제, Apple 계정으로 청구돼요. 구입할 때마다 그 기간을 한 번 채워요.",
+  "{done} of {total} days · {posted} posted · keep the app open": "{total}일 중 {done}일 · {posted}개 올림 · 앱을 켜 두세요",
+  "Done! Brownie filled in {n} days.": "완료! Brownie가 {n}일을 채웠어요.",
+  "Paused. Open this screen again to continue where Brownie stopped.": "잠시 멈췄어요. 이 화면을 다시 열면 멈춘 곳부터 이어서 해요.",
+  "Purchase complete — getting ready…": "결제 완료 — 준비하는 중…",
+  "Your purchase went through. It will appear here in a moment — check back shortly.": "결제가 완료됐어요. 잠시 후 여기에 나타나요 — 조금 뒤 다시 확인해 주세요.",
   // Brownie (settings + runner)
   "Brownie shared {n} photos with your family. Add your words!": "Brownie가 사진 {n}장을 가족에게 올렸어요. 문구를 더해 주세요!",
   "Brownie is part of Roun Pro.": "Brownie는 Roun Pro 기능이에요.",
@@ -340,6 +356,22 @@ const ko: Record<string, string> = {
 };
 
 const zh: Record<string, string> = {
+  // Brownie backfill
+  "Fill in the past": "补上过去的记录",
+  "Fell behind? Brownie can post the days you missed, one entry per day, from the photos already on your phone. Days you already posted are left alone.": "落下了？Brownie 会用手机里已有的照片，为漏掉的每一天各发一条记录。已经写过的日子不会动。",
+  "the last 90 days": "过去 90 天",
+  "the last year": "过去 1 年",
+  "the last 2 years": "过去 2 年",
+  "the last 3 years": "过去 3 年",
+  "Fill in {range}": "补上{range}",
+  "Continue filling in {range}": "继续补上{range}",
+  "Fill in the last 90 days — free with Pro": "补上过去 90 天 — Pro 免费",
+  "One-time purchase, charged to your Apple Account. Each purchase fills in that period once.": "一次性购买，由 Apple 账户扣款。每次购买补一次该时段。",
+  "{done} of {total} days · {posted} posted · keep the app open": "{done}/{total} 天 · 已发布 {posted} 条 · 请保持应用打开",
+  "Done! Brownie filled in {n} days.": "完成！Brownie 补上了 {n} 天。",
+  "Paused. Open this screen again to continue where Brownie stopped.": "已暂停。再次打开此页面即可从停下的地方继续。",
+  "Purchase complete — getting ready…": "购买完成 — 正在准备…",
+  "Your purchase went through. It will appear here in a moment — check back shortly.": "购买成功。稍后会显示在这里 — 请稍后再看。",
   // Brownie (settings + runner)
   "Brownie shared {n} photos with your family. Add your words!": "Brownie 已把 {n} 张照片分享给家人，来写几句话吧！",
   "Brownie is part of Roun Pro.": "Brownie 是 Roun Pro 功能。",
@@ -676,6 +708,22 @@ const zh: Record<string, string> = {
 };
 
 const ja: Record<string, string> = {
+  // Brownie backfill
+  "Fill in the past": "過去の記録を埋める",
+  "Fell behind? Brownie can post the days you missed, one entry per day, from the photos already on your phone. Days you already posted are left alone.": "記録が溜まっていますか？Brownie がスマホの写真で抜けた日を1日1件ずつ埋めます。もう書いた日はそのままです。",
+  "the last 90 days": "過去90日",
+  "the last year": "過去1年",
+  "the last 2 years": "過去2年",
+  "the last 3 years": "過去3年",
+  "Fill in {range}": "{range}を埋める",
+  "Continue filling in {range}": "{range}の続きを埋める",
+  "Fill in the last 90 days — free with Pro": "過去90日を埋める — Pro なら無料",
+  "One-time purchase, charged to your Apple Account. Each purchase fills in that period once.": "1回限りの購入で、Apple アカウントに請求されます。購入ごとにその期間を1回埋めます。",
+  "{done} of {total} days · {posted} posted · keep the app open": "{total}日中{done}日 · {posted}件投稿 · アプリを開いたままに",
+  "Done! Brownie filled in {n} days.": "完了！Brownie が{n}日分を埋めました。",
+  "Paused. Open this screen again to continue where Brownie stopped.": "一時停止しました。この画面を再度開くと続きから再開します。",
+  "Purchase complete — getting ready…": "購入完了 — 準備中…",
+  "Your purchase went through. It will appear here in a moment — check back shortly.": "購入できました。まもなくここに表示されます。少ししてから確認してください。",
   // Brownie (settings + runner)
   "Brownie shared {n} photos with your family. Add your words!": "Brownie が写真を{n}枚家族に共有しました。ひとこと添えてください！",
   "Brownie is part of Roun Pro.": "Brownie は Roun Pro の機能です。",
@@ -1013,6 +1061,22 @@ const ja: Record<string, string> = {
 };
 
 const es: Record<string, string> = {
+  // Brownie backfill
+  "Fill in the past": "Completar el pasado",
+  "Fell behind? Brownie can post the days you missed, one entry per day, from the photos already on your phone. Days you already posted are left alone.": "¿Te atrasaste? Brownie publica los días que faltan, una entrada por día, con las fotos de tu teléfono. Los días que ya publicaste no se tocan.",
+  "the last 90 days": "los últimos 90 días",
+  "the last year": "el último año",
+  "the last 2 years": "los últimos 2 años",
+  "the last 3 years": "los últimos 3 años",
+  "Fill in {range}": "Completar {range}",
+  "Continue filling in {range}": "Seguir completando {range}",
+  "Fill in the last 90 days — free with Pro": "Completar los últimos 90 días — gratis con Pro",
+  "One-time purchase, charged to your Apple Account. Each purchase fills in that period once.": "Compra única, cobrada a tu cuenta de Apple. Cada compra completa ese periodo una vez.",
+  "{done} of {total} days · {posted} posted · keep the app open": "{done} de {total} días · {posted} publicadas · deja la app abierta",
+  "Done! Brownie filled in {n} days.": "¡Listo! Brownie completó {n} días.",
+  "Paused. Open this screen again to continue where Brownie stopped.": "En pausa. Vuelve a abrir esta pantalla para seguir donde paró Brownie.",
+  "Purchase complete — getting ready…": "Compra completada — preparando…",
+  "Your purchase went through. It will appear here in a moment — check back shortly.": "Tu compra se realizó. Aparecerá aquí en un momento; vuelve a mirar en breve.",
   // Brownie (settings + runner)
   "Brownie shared {n} photos with your family. Add your words!": "Brownie compartió {n} fotos con tu familia. ¡Añade tus palabras!",
   "Brownie is part of Roun Pro.": "Brownie es parte de Roun Pro.",

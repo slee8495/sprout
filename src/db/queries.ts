@@ -5,6 +5,7 @@ import { isPaidStatus } from "@/lib/storage";
 import {
   audienceEnum,
   billingSourceEnum,
+  brownieBackfills,
   children,
   comments,
   dayCountStartEnum,
@@ -900,4 +901,37 @@ export async function appendPhotosToEntry(
     await db.insert(photos).values(toAdd.map((p) => ({ entryId, url: p.url, sizeBytes: p.sizeBytes ?? null })));
   }
   return toAdd.length;
+}
+
+// Brownie backfill grants (table created lazily — callers run ensureBackfillTable() first).
+export function listBackfills(familyId: number) {
+  return db.select().from(brownieBackfills).where(eq(brownieBackfills.familyId, familyId)).orderBy(brownieBackfills.id);
+}
+
+export async function getBackfill(id: number, familyId: number) {
+  const [row] = await db
+    .select()
+    .from(brownieBackfills)
+    .where(and(eq(brownieBackfills.id, id), eq(brownieBackfills.familyId, familyId)));
+  return row ?? null;
+}
+
+// Idempotent on transactionId (RevenueCat may deliver a webhook more than once).
+export async function createBackfill(familyId: number, kind: string, transactionId: string | null) {
+  const [row] = await db
+    .insert(brownieBackfills)
+    .values({ familyId, kind, transactionId })
+    .onConflictDoNothing({ target: brownieBackfills.transactionId })
+    .returning();
+  return row ?? null;
+}
+
+export async function updateBackfill(id: number, familyId: number, patch: { cursor?: string; completed?: boolean }) {
+  await db
+    .update(brownieBackfills)
+    .set({
+      ...(patch.cursor ? { cursor: patch.cursor } : {}),
+      ...(patch.completed ? { completedAt: new Date() } : {}),
+    })
+    .where(and(eq(brownieBackfills.id, id), eq(brownieBackfills.familyId, familyId)));
 }

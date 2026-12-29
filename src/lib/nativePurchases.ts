@@ -129,3 +129,41 @@ function isUserCancelled(error: unknown, cancelledCode: string): boolean {
   const { code, userCancelled } = error as { code?: unknown; userCancelled?: unknown };
   return userCancelled === true || code === cancelledCode;
 }
+
+// Brownie backfill (1/2/3 years) — App Store consumables. Product ids mirror BACKFILL_PRODUCTS in
+// src/lib/backfill.ts (server); kept literal here so this client module doesn't import server code.
+const BACKFILL_PRODUCT_IDS = {
+  "1y": "dev.slstudio.sprout.backfill.1y",
+  "2y": "dev.slstudio.sprout.backfill.2y",
+  "3y": "dev.slstudio.sprout.backfill.3y",
+} as const;
+export type BackfillProduct = { kind: keyof typeof BACKFILL_PRODUCT_IDS; priceLabel: string; raw: unknown };
+
+export async function getBackfillProducts(familyId: number): Promise<BackfillProduct[]> {
+  const { Purchases, PRODUCT_CATEGORY } = await sdk();
+  await configure(familyId);
+  const { products } = await Purchases.getProducts({
+    productIdentifiers: Object.values(BACKFILL_PRODUCT_IDS),
+    type: PRODUCT_CATEGORY.NON_SUBSCRIPTION,
+  });
+  const out: BackfillProduct[] = [];
+  for (const kind of Object.keys(BACKFILL_PRODUCT_IDS) as BackfillProduct["kind"][]) {
+    const p = products.find((x) => x.identifier === BACKFILL_PRODUCT_IDS[kind]);
+    if (p) out.push({ kind, priceLabel: p.priceString, raw: p });
+  }
+  return out;
+}
+
+// The run itself is created by the RevenueCat webhook (NON_RENEWING_PURCHASE); the caller polls
+// /api/brownie/backfill until it shows up.
+export async function purchaseBackfill(familyId: number, product: BackfillProduct): Promise<PurchaseOutcome> {
+  const { Purchases, PURCHASES_ERROR_CODE } = await sdk();
+  await configure(familyId);
+  try {
+    await Purchases.purchaseStoreProduct({ product: product.raw as Parameters<typeof Purchases.purchaseStoreProduct>[0]["product"] });
+    return "purchased";
+  } catch (error) {
+    if (isUserCancelled(error, PURCHASES_ERROR_CODE.PURCHASE_CANCELLED_ERROR)) return "cancelled";
+    throw error;
+  }
+}
