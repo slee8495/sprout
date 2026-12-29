@@ -9,7 +9,7 @@ import {
   listFamilyMembers,
 } from "@/db/queries";
 import { isAdmin } from "@/lib/admin";
-import { BROWNIE_LIVE } from "@/lib/brownieLaunch";
+import { BROWNIE_LIVE, isReviewAccount } from "@/lib/brownieLaunch";
 import { requireSession } from "@/lib/session";
 import { getStorageQuota, isPaidStatus } from "@/lib/storage";
 import { getPriceLabel, getStripe } from "@/lib/stripe";
@@ -75,8 +75,12 @@ export default async function SettingsPage() {
       <StorageCard usedBytes={storageUsed} quotaBytes={quota} />
       <NotificationsCard />
       {/* Brownie stays admin-only until launch (Pro price change + store release go out together). */}
-      {BROWNIE_LIVE || isAdmin(session?.user?.email) ? (
-        role !== "viewer" && <BrownieCard isPaid={isPaidStatus(billing.subscriptionStatus)} />
+      {BROWNIE_LIVE || isAdmin(session?.user?.email) || isReviewAccount(session?.user?.email) ? (
+        role !== "viewer" && (
+          <BrownieCard
+            isPaid={isPaidStatus(billing.subscriptionStatus) || isReviewAccount(session?.user?.email)}
+          />
+        )
       ) : null}
       <ChildrenCard kids={kids} />
       <FamilyMembersCard members={members} isOwner={role === "owner"} userId={userId} />
