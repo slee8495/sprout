@@ -4,6 +4,7 @@ import { auth } from "@/auth";
 import { getUserById, isFamilyPaid } from "@/db/queries";
 import { pickPhotos } from "@/lib/ai/pickPhotos";
 import { publishAutoPost } from "@/lib/autoPostPublish";
+import { isReviewAccount } from "@/lib/brownieLaunch";
 
 export const maxDuration = 120;
 
@@ -26,7 +27,7 @@ export async function POST(request: Request) {
   if (user.role === "viewer") {
     return NextResponse.json({ error: "View-only members can't post" }, { status: 403 });
   }
-  if (!(await isFamilyPaid(user.familyId))) {
+  if (!isReviewAccount(user.email) && !(await isFamilyPaid(user.familyId))) {
     return NextResponse.json({ error: "Brownie is part of Roun Pro", code: "pro_required" }, { status: 402 });
   }
 
