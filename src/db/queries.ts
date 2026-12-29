@@ -666,6 +666,7 @@ export async function listOtherFamilyPushSubscriptions(
   return db
     .select({
       id: pushSubscriptions.id,
+      userId: pushSubscriptions.userId,
       endpoint: pushSubscriptions.endpoint,
       p256dh: pushSubscriptions.p256dh,
       auth: pushSubscriptions.auth,
