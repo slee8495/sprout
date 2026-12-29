@@ -116,11 +116,13 @@ export async function publishAutoPost(input: {
       body: hashtags.length ? hashtags.join(" ") : `New photos from ${entryDate}`,
       url: `/feed?entry=${entry.id}`,
     };
+    // Bell rows first: the push carries each member's unread count as the app-icon badge.
     await Promise.all([
-      notifyFamily(familyId, 0, payload),
       createNotificationsForFamily(familyId, user.id, payload),
       createNotificationForUser(familyId, user.id, payload),
-    ]).catch((err) => Sentry.captureException(err, { tags: { feature: "auto-post" } }));
+    ])
+      .then(() => notifyFamily(familyId, 0, payload))
+      .catch((err) => Sentry.captureException(err, { tags: { feature: "auto-post" } }));
   }
 
   revalidatePath("/");

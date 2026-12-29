@@ -3,7 +3,7 @@
 import * as Sentry from "@sentry/nextjs";
 import { Capacitor } from "@capacitor/core";
 import { useEffect } from "react";
-import { registerNativePushToken } from "./actions";
+import { refreshAppBadge, registerNativePushToken } from "./actions";
 
 // Lock-screen notifications in the Roun iPhone app (APNs). The web-push path (PushNotifications)
 // can't run inside the app's web view, so on native this asks once, registers the device token
@@ -34,7 +34,10 @@ export function NativePush() {
       if (perm.receive === "prompt" || perm.receive === "prompt-with-rationale") {
         perm = await PushNotifications.requestPermissions();
       }
-      if (perm.receive === "granted") await PushNotifications.register();
+      if (perm.receive === "granted") {
+        await PushNotifications.register();
+        refreshAppBadge().catch(() => {});
+      }
     })().catch((err) => Sentry.captureException(err, { tags: { feature: "apns" } }));
 
     return () => cleanup?.();

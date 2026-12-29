@@ -22,7 +22,7 @@ import {
 } from "@/db/queries";
 import { audienceEnum, entryVisibilityEnum, milestoneCategoryEnum } from "@/db/schema";
 import { requireEditor, requireSession } from "@/lib/session";
-import { notifyFamily } from "@/lib/push";
+import { notifyFamily, syncAppBadge } from "@/lib/push";
 
 // Labels a notification with who/what the entry is about, e.g. "[Roun]", "[Brownie]",
 // "[Roun, Brownie]", or "[Parents]" if tagged to none — lets the recipient tell at a glance which
@@ -93,10 +93,9 @@ export async function createEntry(input: z.infer<typeof entrySchema>) {
     body: preview,
     url: `/feed?entry=${entry.id}`,
   };
-  await Promise.all([
-    notifyFamily(familyId, userId, payload, parsed.visibility),
-    createNotificationsForFamily(familyId, userId, payload, parsed.visibility),
-  ]);
+  // Bell rows first: the push carries each member's unread count as the app-icon badge.
+  await createNotificationsForFamily(familyId, userId, payload, parsed.visibility);
+  await notifyFamily(familyId, userId, payload, parsed.visibility);
 }
 
 const updateEntrySchema = entrySchema.omit({ audience: true, childIds: true, isDraft: true }).extend({
@@ -142,10 +141,9 @@ export async function updateDraft(entryId: number, input: z.infer<typeof draftUp
     body: preview,
     url: `/feed?entry=${entry.id}`,
   };
-  await Promise.all([
-    notifyFamily(familyId, userId, payload, parsed.visibility),
-    createNotificationsForFamily(familyId, userId, payload, parsed.visibility),
-  ]);
+  // Bell rows first: the push carries each member's unread count as the app-icon badge.
+  await createNotificationsForFamily(familyId, userId, payload, parsed.visibility);
+  await notifyFamily(familyId, userId, payload, parsed.visibility);
 }
 
 export async function deleteEntry(entryId: number) {
@@ -183,10 +181,9 @@ export async function addComment(input: z.infer<typeof commentSchema>) {
     body: parsed.body.slice(0, 120),
     url: `/feed?entry=${parsed.entryId}`,
   };
-  await Promise.all([
-    notifyFamily(familyId, userId, payload, comment.visibility),
-    createNotificationsForFamily(familyId, userId, payload, comment.visibility),
-  ]);
+  // Bell rows first: the push carries each member's unread count as the app-icon badge.
+  await createNotificationsForFamily(familyId, userId, payload, comment.visibility);
+  await notifyFamily(familyId, userId, payload, comment.visibility);
 }
 
 export async function updateComment(commentId: number, body: string) {
@@ -245,11 +242,19 @@ export async function getNotifications() {
 }
 
 export async function readNotification(notificationId: number) {
-  const { userId } = await requireSession();
+  const { userId, familyId } = await requireSession();
   await markNotificationRead(notificationId, userId);
+  await syncAppBadge(familyId, userId);
 }
 
 export async function readAllNotifications() {
-  const { userId } = await requireSession();
+  const { userId, familyId } = await requireSession();
   await markAllNotificationsRead(userId);
+  await syncAppBadge(familyId, userId);
+}
+
+// Called by the iPhone app when it opens, so the icon badge matches the bell.
+export async function refreshAppBadge() {
+  const { userId, familyId } = await requireSession();
+  await syncAppBadge(familyId, userId);
 }
