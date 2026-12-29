@@ -138,7 +138,12 @@ export function BrownieBackfill({ familyId, isPaid }: { familyId: number; isPaid
               {t(run.cursor ? "Continue filling in {range}" : "Fill in {range}").replace("{range}", t(LABEL[run.kind]))}
             </button>
           ))}
-          {isPaid && !usedFree && (
+          {isPaid && !usedFree && info.isTrial && (
+            <p className="rounded-2xl bg-brand-50 px-3 py-2 text-xs text-brand-700 dark:bg-brand-950/40 dark:text-brand-300">
+              {t("Filling in the last 90 days is free with Pro — it unlocks when your free trial ends.")}
+            </p>
+          )}
+          {isPaid && !usedFree && !info.isTrial && (
             <button
               type="button"
               disabled={busy}

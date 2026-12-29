@@ -4,6 +4,7 @@ import { auth } from "@/auth";
 import {
   createBackfill,
   getBackfill,
+  getFamilyBilling,
   getFamilySettings,
   getUserById,
   isFamilyPaid,
@@ -31,18 +32,21 @@ export async function GET() {
   const user = await caller();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   await ensureBackfillTable();
-  const [settings, runs, dates, kids, paid] = await Promise.all([
+  const [settings, runs, dates, kids, paid, billing] = await Promise.all([
     getFamilySettings(user.familyId),
     listBackfills(user.familyId),
     listEntryDates(user.familyId),
     listChildren(user.familyId),
     isFamilyPaid(user.familyId),
+    getFamilyBilling(user.familyId),
   ]);
   const today = todayInTimezone(settings.timezone).iso;
   const births = kids.filter((k) => k.type === "child" && k.birthDate).map((k) => k.birthDate as string);
   return NextResponse.json({
     today,
     isPaid: paid || isReviewAccount(user.email),
+    // The free 90 days unlock after the first real charge, not during the 7-day trial.
+    isTrial: billing.isTrial && !isReviewAccount(user.email),
     earliestBirth: births.length && births.length === kids.filter((k) => k.type === "child").length ? births.sort()[0] : null,
     entryDates: [...new Set(dates)].sort(),
     runs: runs.map((r) => ({
@@ -72,6 +76,9 @@ export async function POST(request: Request) {
   if (input.action === "start-free") {
     if (!isReviewAccount(user.email) && !(await isFamilyPaid(user.familyId))) {
       return NextResponse.json({ error: "Roun Pro required", code: "pro_required" }, { status: 402 });
+    }
+    if ((await getFamilyBilling(user.familyId)).isTrial && !isReviewAccount(user.email)) {
+      return NextResponse.json({ error: "Available after your free trial ends", code: "trial" }, { status: 402 });
     }
     const runs = await listBackfills(user.familyId);
     const existing = runs.find((r) => r.kind === "90d");
