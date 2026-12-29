@@ -3,6 +3,15 @@ export type Locale = "en" | "ko" | "zh" | "ja" | "es";
 // Keyed by the English source string itself — no separate key namespace to maintain.
 // Falls back to the English text unchanged if a string isn't in here yet.
 const ko: Record<string, string> = {
+  // Photo export
+  "Download all photos": "사진 전체 다운로드",
+  "Every photo in your journal, one ZIP file per month with a folder for each day.": "일기 속 모든 사진을 한 달에 ZIP 파일 하나씩, 날짜별 폴더로 담아 드려요.",
+  "Loading…": "불러오는 중…",
+  "Show months": "월별 목록 보기",
+  "No photos yet.": "아직 사진이 없어요.",
+  "Downloading {month}…": "{month} 받는 중…",
+  "Download everything": "전부 받기",
+  "{n} photos": "{n}장",
   // Brownie backfill
   "Fill in the past": "밀린 기록 채우기",
   "Fell behind? Brownie can post the days you missed, one entry per day, from the photos already on your phone. Days you already posted are left alone.": "기록이 밀렸나요? Brownie가 폰에 있는 사진으로 빠진 날을 하루 한 글씩 채워 드려요. 이미 쓴 날은 건드리지 않아요.",
@@ -356,6 +365,15 @@ const ko: Record<string, string> = {
 };
 
 const zh: Record<string, string> = {
+  // Photo export
+  "Download all photos": "下载全部照片",
+  "Every photo in your journal, one ZIP file per month with a folder for each day.": "日记中的所有照片，每月一个 ZIP 文件，按日期分文件夹。",
+  "Loading…": "加载中…",
+  "Show months": "按月查看",
+  "No photos yet.": "还没有照片。",
+  "Downloading {month}…": "正在下载 {month}…",
+  "Download everything": "全部下载",
+  "{n} photos": "{n} 张",
   // Brownie backfill
   "Fill in the past": "补上过去的记录",
   "Fell behind? Brownie can post the days you missed, one entry per day, from the photos already on your phone. Days you already posted are left alone.": "落下了？Brownie 会用手机里已有的照片，为漏掉的每一天各发一条记录。已经写过的日子不会动。",
@@ -708,6 +726,15 @@ const zh: Record<string, string> = {
 };
 
 const ja: Record<string, string> = {
+  // Photo export
+  "Download all photos": "写真をすべてダウンロード",
+  "Every photo in your journal, one ZIP file per month with a folder for each day.": "日記の写真をすべて、1か月ごとのZIPファイルに日付別フォルダでまとめます。",
+  "Loading…": "読み込み中…",
+  "Show months": "月ごとに表示",
+  "No photos yet.": "まだ写真がありません。",
+  "Downloading {month}…": "{month}をダウンロード中…",
+  "Download everything": "すべてダウンロード",
+  "{n} photos": "{n}枚",
   // Brownie backfill
   "Fill in the past": "過去の記録を埋める",
   "Fell behind? Brownie can post the days you missed, one entry per day, from the photos already on your phone. Days you already posted are left alone.": "記録が溜まっていますか？Brownie がスマホの写真で抜けた日を1日1件ずつ埋めます。もう書いた日はそのままです。",
@@ -1061,6 +1088,15 @@ const ja: Record<string, string> = {
 };
 
 const es: Record<string, string> = {
+  // Photo export
+  "Download all photos": "Descargar todas las fotos",
+  "Every photo in your journal, one ZIP file per month with a folder for each day.": "Todas las fotos de tu diario, un ZIP por mes con una carpeta por día.",
+  "Loading…": "Cargando…",
+  "Show months": "Ver meses",
+  "No photos yet.": "Aún no hay fotos.",
+  "Downloading {month}…": "Descargando {month}…",
+  "Download everything": "Descargar todo",
+  "{n} photos": "{n} fotos",
   // Brownie backfill
   "Fill in the past": "Completar el pasado",
   "Fell behind? Brownie can post the days you missed, one entry per day, from the photos already on your phone. Days you already posted are left alone.": "¿Te atrasaste? Brownie publica los días que faltan, una entrada por día, con las fotos de tu teléfono. Los días que ya publicaste no se tocan.",

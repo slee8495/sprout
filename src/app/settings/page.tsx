@@ -23,6 +23,7 @@ import { DeleteAccountCard } from "./DeleteAccountCard";
 import { FamilyMembersCard } from "./FamilyMembersCard";
 import { FamilySettingsForm } from "./FamilySettingsForm";
 import { NotificationsCard } from "./NotificationsCard";
+import { PhotoExportCard } from "./PhotoExportCard";
 import { StorageCard } from "./StorageCard";
 
 // Whether a Pro subscription is scheduled to end at the current period rather than renew — the
@@ -73,6 +74,7 @@ export default async function SettingsPage() {
         cancelAtPeriodEnd={cancelAtPeriodEnd}
       />
       <StorageCard usedBytes={storageUsed} quotaBytes={quota} />
+      <PhotoExportCard />
       <NotificationsCard />
       {/* Brownie stays admin-only until launch (Pro price change + store release go out together). */}
       {BROWNIE_LIVE || isAdmin(session?.user?.email) || isReviewAccount(session?.user?.email) ? (
