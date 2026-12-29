@@ -155,6 +155,7 @@ export function NativeBillingCard({ billing, familyId }: { billing: FamilyBillin
                   <li>{t("Unlimited kids and pets — the free plan covers one")}</li>
                   <li>{t("5GB of photo and video storage — the free plan has 1GB")}</li>
                   <li>{t("No ads")}</li>
+                  <li>{t("Brownie posts 3-5 of each day's photos for you every evening")}</li>
                 </ul>
               </div>
 
