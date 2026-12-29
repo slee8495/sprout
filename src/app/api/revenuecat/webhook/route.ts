@@ -108,9 +108,10 @@ export async function POST(request: Request) {
     subscriptionStatus: status,
     subscriptionRenewsAt: event.expiration_at_ms ? new Date(event.expiration_at_ms) : null,
     billingSource: billingSourceFrom(event.store),
-    // Apple's own introductory offer is its own thing; `isTrial` only ever described the signup
-    // trial this app grants itself, so leave it off for store-driven subscriptions.
-    isTrial: false,
+    // True while the store subscription is in its free introductory period (7-day trial): the
+    // Plan card says "Free trial — ends …", and Brownie's free 90-day backfill stays locked until
+    // the first real charge (a trial-then-cancel would otherwise cost us the AI run for nothing).
+    isTrial: event.period_type === "TRIAL",
   });
 
   return NextResponse.json({ received: true });

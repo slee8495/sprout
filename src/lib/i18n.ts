@@ -3,6 +3,7 @@ export type Locale = "en" | "ko" | "zh" | "ja" | "es";
 // Keyed by the English source string itself — no separate key namespace to maintain.
 // Falls back to the English text unchanged if a string isn't in here yet.
 const ko: Record<string, string> = {
+  "Filling in the last 90 days is free with Pro — it unlocks when your free trial ends.": "지난 90일 채우기는 Pro 무료 혜택이에요 — 무료 체험이 끝나면 열려요.",
   // Photo export
   "Download all photos": "사진 전체 다운로드",
   "Every photo in your journal, one ZIP file per month with a folder for each day.": "일기 속 모든 사진을 한 달에 ZIP 파일 하나씩, 날짜별 폴더로 담아 드려요.",
@@ -365,6 +366,7 @@ const ko: Record<string, string> = {
 };
 
 const zh: Record<string, string> = {
+  "Filling in the last 90 days is free with Pro — it unlocks when your free trial ends.": "补上过去 90 天是 Pro 的免费福利 — 免费试用结束后开放。",
   // Photo export
   "Download all photos": "下载全部照片",
   "Every photo in your journal, one ZIP file per month with a folder for each day.": "日记中的所有照片，每月一个 ZIP 文件，按日期分文件夹。",
@@ -726,6 +728,7 @@ const zh: Record<string, string> = {
 };
 
 const ja: Record<string, string> = {
+  "Filling in the last 90 days is free with Pro — it unlocks when your free trial ends.": "過去90日を埋めるのは Pro の無料特典です — 無料体験の終了後に使えます。",
   // Photo export
   "Download all photos": "写真をすべてダウンロード",
   "Every photo in your journal, one ZIP file per month with a folder for each day.": "日記の写真をすべて、1か月ごとのZIPファイルに日付別フォルダでまとめます。",
@@ -1088,6 +1091,7 @@ const ja: Record<string, string> = {
 };
 
 const es: Record<string, string> = {
+  "Filling in the last 90 days is free with Pro — it unlocks when your free trial ends.": "Completar los últimos 90 días es gratis con Pro: se desbloquea cuando termina tu prueba gratis.",
   // Photo export
   "Download all photos": "Descargar todas las fotos",
   "Every photo in your journal, one ZIP file per month with a folder for each day.": "Todas las fotos de tu diario, un ZIP por mes con una carpeta por día.",

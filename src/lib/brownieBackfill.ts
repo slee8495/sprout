@@ -18,6 +18,7 @@ export type BackfillRun = {
 export type BackfillInfo = {
   today: string;
   isPaid: boolean;
+  isTrial: boolean;
   earliestBirth: string | null;
   entryDates: string[];
   runs: BackfillRun[];

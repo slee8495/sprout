@@ -1,7 +1,7 @@
 import * as Sentry from "@sentry/nextjs";
 import { NextResponse } from "next/server";
 import { auth } from "@/auth";
-import { getBackfill, getUserById, isFamilyPaid } from "@/db/queries";
+import { getBackfill, getFamilyBilling, getUserById, isFamilyPaid } from "@/db/queries";
 import { pickPhotos } from "@/lib/ai/pickPhotos";
 import { publishAutoPost } from "@/lib/autoPostPublish";
 import { backfillStart, ensureBackfillTable, isBackfillKind } from "@/lib/backfill";
@@ -39,6 +39,9 @@ export async function POST(request: Request) {
     run = await getBackfill(backfillId, user.familyId);
     if (!run || run.completedAt || !isBackfillKind(run.kind)) {
       return NextResponse.json({ error: "Backfill not available" }, { status: 404 });
+    }
+    if (run.kind === "90d" && !isReviewAccount(user.email) && (await getFamilyBilling(user.familyId)).isTrial) {
+      return NextResponse.json({ error: "Available after your free trial ends", code: "trial" }, { status: 402 });
     }
   }
   if ((!run || run.kind === "90d") && !isReviewAccount(user.email) && !(await isFamilyPaid(user.familyId))) {
