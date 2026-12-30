@@ -14,6 +14,7 @@ import {
   isFamilyPaid,
   listNotifications,
   markAllNotificationsRead,
+  markNotificationsReadByUrl,
   markNotificationRead,
   savePushSubscription,
   setPhotoAlbumExclusion as setPhotoAlbumExclusionQuery,
@@ -256,5 +257,13 @@ export async function readAllNotifications() {
 // Called by the iPhone app when it opens, so the icon badge matches the bell.
 export async function refreshAppBadge() {
   const { userId, familyId } = await requireSession();
+  await syncAppBadge(familyId, userId);
+}
+
+// A tapped push opened `url`: that notification counts as read, and the icon badge follows.
+export async function openedFromNotification(url: string) {
+  const { userId, familyId } = await requireSession();
+  if (!url.startsWith("/")) return;
+  await markNotificationsReadByUrl(userId, url);
   await syncAppBadge(familyId, userId);
 }
