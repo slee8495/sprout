@@ -482,22 +482,10 @@ def main():
         if res:
             posted.append((day, res))
 
-    if posted and (args.catch_up or args.since) and len(posted) > 3:
-        first, last = posted[0][0], posted[-1][0]
-        n_photos = sum(r.get("photos") or 0 for _, r in posted)
-        push("🌱 로운 밀린 사진 올렸어요",
-             f"{first.month}/{first.day}~{last.month}/{last.day} 중 {len(posted)}일, 사진 {n_photos}장 — 문구를 써 주세요")
-    elif posted or late:
-        lines = []
-        for day, res in posted:
-            label = "오늘" if day == today else f"{day.month}/{day.day}"
-            tags = " ".join(res.get("hashtags") or [])
-            lines.append(f"{label} {res.get('photos')}장{(' ' + tags) if tags else ''}")
-        for day, res in late:
-            lines.append(f"{day.month}/{day.day} 글에 늦게 온 사진 {res.get('added')}장 추가")
-        title = ("🌱 로운 오늘 사진 올렸어요" if posted and posted[-1][0] == today and len(posted) == 1 and not late
-                 else "🌱 로운 사진 올렸어요")
-        push(title, " · ".join(lines) + (" — 문구를 써 주세요" if posted else ""))
+    # 성공 알림은 이제 로운 앱 푸시(가족 알림)로 온다 — 컨트롤 타워 앱으로는 안 보낸다(2026-12-29 사용자).
+    # 실패·권한 문제 같은 경고만 타워 앱으로 간다. 결과는 로그에 남긴다.
+    if posted or late:
+        log("완료: " + ", ".join(f"{d} {r.get('photos') or r.get('added')}장" for d, r in posted + late))
     return 0
 
 
