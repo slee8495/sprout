@@ -975,3 +975,14 @@ export async function markNotificationsReadByUrl(userId: number, url: string) {
     .set({ readAt: sql`now()` })
     .where(and(eq(notifications.recipientId, userId), eq(notifications.url, url), isNull(notifications.readAt)));
 }
+
+// The photos already on one of the family's entries (Brownie compares late photos against them).
+export async function listEntryPhotoUrls(entryId: number, familyId: number): Promise<string[]> {
+  const rows = await db
+    .select({ url: photos.url })
+    .from(photos)
+    .innerJoin(journalEntries, eq(journalEntries.id, photos.entryId))
+    .where(and(eq(photos.entryId, entryId), eq(journalEntries.familyId, familyId)))
+    .orderBy(photos.id);
+  return rows.map((r) => r.url);
+}
