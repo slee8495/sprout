@@ -48,3 +48,34 @@ export async function pickPhotos(input: { entryDate: string; images: Uint8Array[
   }
   return picks.sort((a, b) => a - b);
 }
+
+export const LATE_MAX = 2;
+
+// Late photos for a day that's already posted (taken after the evening run, or synced late): which
+// of the new ones add a different, good moment next to what's already up? Often none.
+export async function pickLatePhotos(input: { entryDate: string; existing: URL[]; images: Uint8Array[] }): Promise<number[]> {
+  const n = input.images.length;
+  if (!n) return [];
+  const { output } = await generateText({
+    model: CHAT_MODEL,
+    output: Output.object({ schema: z.object({ picks: z.array(z.number().int()).max(LATE_MAX) }) }),
+    messages: [
+      {
+        role: "user",
+        content: [
+          {
+            type: "text",
+            text:
+              `A family baby journal already has a post for ${input.entryDate} with the first ${input.existing.length} photos below. ` +
+              `The last ${n} photos (numbered 0 to ${n - 1}) were taken the same day but arrived later. ` +
+              `Pick at most ${LATE_MAX} of the new photos that add a clearly different moment, with the child visible and in focus. ` +
+              `If they are similar to what's already posted, blurry, or not about the child or pet, answer with an empty list.`,
+          },
+          ...input.existing.slice(0, 5).map((url) => ({ type: "file" as const, mediaType: "image", data: url })),
+          ...input.images.map((image) => ({ type: "file" as const, mediaType: "image", data: image })),
+        ],
+      },
+    ],
+  });
+  return [...new Set(output.picks.filter((i) => Number.isInteger(i) && i >= 0 && i < n))].slice(0, LATE_MAX);
+}

@@ -1,8 +1,8 @@
 import * as Sentry from "@sentry/nextjs";
 import { NextResponse } from "next/server";
 import { auth } from "@/auth";
-import { getBackfill, getFamilyBilling, getUserById, isFamilyPaid } from "@/db/queries";
-import { pickPhotos } from "@/lib/ai/pickPhotos";
+import { getBackfill, getFamilyBilling, getUserById, isFamilyPaid, listEntryPhotoUrls } from "@/db/queries";
+import { pickLatePhotos, pickPhotos } from "@/lib/ai/pickPhotos";
 import { publishAutoPost } from "@/lib/autoPostPublish";
 import { backfillStart, ensureBackfillTable, isBackfillKind } from "@/lib/backfill";
 import { isReviewAccount } from "@/lib/brownieLaunch";
@@ -71,6 +71,33 @@ export async function POST(request: Request) {
   const candidates = await Promise.all(
     files.map(async (f) => ({ bytes: new Uint8Array(await f.arrayBuffer()), type: f.type })),
   );
+
+  // appendTo=<entry id>: photos from a day already posted that reached the phone later. The AI
+  // keeps 0-2 that add a different moment; they join that entry quietly (no hashtags, no push).
+  const appendTo = Number(form.get("appendTo") ?? 0) || null;
+  if (appendTo) {
+    const existing = await listEntryPhotoUrls(appendTo, user.familyId);
+    if (!existing.length) return NextResponse.json({ error: "Entry not found" }, { status: 404 });
+    if (existing.length >= 8) return NextResponse.json({ added: 0, full: true });
+    let late: number[] = [];
+    try {
+      late = await pickLatePhotos({ entryDate, existing: existing.map((u) => new URL(u)), images: candidates.map((c) => c.bytes) });
+    } catch (err) {
+      Sentry.captureException(err, { tags: { feature: "brownie-late" } });
+      return NextResponse.json({ error: "Couldn't judge the photos" }, { status: 503 });
+    }
+    if (!late.length) return NextResponse.json({ added: 0 });
+    const appended = await publishAutoPost({
+      user: { id: user.id, familyId: user.familyId, locale: user.locale },
+      photos: late.map((i) => candidates[i]),
+      entryDate,
+      notify: false,
+      appendTo,
+    });
+    return appended.ok
+      ? NextResponse.json(appended.data)
+      : NextResponse.json({ error: appended.error }, { status: appended.status });
+  }
 
   let picks: number[];
   try {

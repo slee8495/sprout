@@ -10,7 +10,7 @@ import { Media } from "@capacitor-community/media";
 // the family. Days are re-checked for LOOKBACK_DAYS so photos that reach the phone late (iCloud,
 // AirDrop) still post on the day they were taken. Settings live on the device (Preferences).
 
-const KEY = { enabled: "brownie.enabled", notify: "brownie.notify", hour: "brownie.hour", since: "brownie.since", done: "brownie.done" };
+const KEY = { enabled: "brownie.enabled", notify: "brownie.notify", hour: "brownie.hour", since: "brownie.since", done: "brownie.done", seen: "brownie.seen" };
 export const DEFAULT_HOUR = 21;
 const LOOKBACK_DAYS = 3;
 const MIN_PHOTOS = 3;
@@ -71,6 +71,24 @@ async function markDone(date: string, value: number | "none") {
   const cutoff = localDate(new Date(Date.now() - 14 * 86_400_000));
   for (const d of Object.keys(done)) if (d < cutoff) delete done[d];
   await Preferences.set({ key: KEY.done, value: JSON.stringify(done) });
+}
+
+// Photo ids each posted day already had when it was posted (or last checked): anything new later
+// is a late arrival worth a look. Kept for the last two weeks only.
+async function getSeen(): Promise<Record<string, string[]>> {
+  try {
+    return JSON.parse((await get(KEY.seen)) ?? "{}");
+  } catch {
+    return {};
+  }
+}
+
+async function setSeen(day: string, ids: string[]) {
+  const seen = await getSeen();
+  seen[day] = ids;
+  const cutoff = localDate(new Date(Date.now() - 14 * 86_400_000));
+  for (const d of Object.keys(seen)) if (d < cutoff) delete seen[d];
+  await Preferences.set({ key: KEY.seen, value: JSON.stringify(seen) });
 }
 
 export type Asset = { identifier: string; time: number; index: number };
@@ -174,13 +192,19 @@ async function doRun({ force = false }: { force?: boolean }): Promise<BrownieRun
   const since = (await get(KEY.since)) ?? today;
   const done = await getDone();
   const days: string[] = [];
+  const lateDays: string[] = []; // already posted, still inside the window: check for late photos
   for (let back = LOOKBACK_DAYS; back >= 0; back--) {
     const day = localDate(new Date(now.getTime() - back * 86_400_000));
-    if (day < since || done[day] !== undefined) continue;
+    if (day < since) continue;
+    if (typeof done[day] === "number") {
+      lateDays.push(day);
+      continue;
+    }
+    if (done[day] !== undefined) continue;
     if (day === today && !force && now.getHours() < settings.hour) continue;
     days.push(day);
   }
-  if (!days.length) return { status: "nothing" };
+  if (!days.length && !lateDays.length) return { status: "nothing" };
 
   const byDay = await recentPhotosByDay();
   const posted: BrownieDayResult[] = [];
@@ -211,8 +235,37 @@ async function doRun({ force = false }: { force?: boolean }): Promise<BrownieRun
     }
     const data = await res.json();
     await markDone(day, data.entryId);
+    await setSeen(day, assets.map((a) => a.identifier));
     posted.push({ date: day, photos: data.photos, hashtags: data.hashtags ?? [], entryId: data.entryId });
   }
+
+  // Late photos (taken after the evening run, or synced late) for days already posted: the server
+  // adds 0-2 that show a different moment to that day's entry, quietly.
+  const seen = await getSeen();
+  for (const day of lateDays) {
+    const entryId = done[day] as number;
+    const assets = byDay.get(day) ?? [];
+    const before = seen[day];
+    if (!before) {
+      await setSeen(day, assets.map((a) => a.identifier)); // posted before this feature: start from now
+      continue;
+    }
+    const known = new Set(before);
+    const fresh = assets.filter((a) => !known.has(a.identifier));
+    if (!fresh.length) continue;
+    const picks = candidates(fresh).slice(0, 6);
+    let blobs = (await Promise.all(picks.map((a) => shrink(a.identifier)))).filter((b): b is Blob => !!b);
+    if (!blobs.length) blobs = await largeThumbs(picks);
+    if (!blobs.length) continue;
+    const form = new FormData();
+    form.set("entryDate", day);
+    form.set("appendTo", String(entryId));
+    blobs.forEach((b, i) => form.append("photos", b, `brownie-late-${day}-${i + 1}.jpg`));
+    const res = await fetch("/api/brownie", { method: "POST", body: form, credentials: "include" }).catch(() => null);
+    // Only remember them once the server has judged them; otherwise look again next time.
+    if (res?.ok) await setSeen(day, [...before, ...fresh.map((a) => a.identifier)]);
+  }
+
   return posted.length ? { status: "posted", days: posted } : { status: "nothing" };
 }
 
