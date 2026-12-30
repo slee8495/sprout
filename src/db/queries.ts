@@ -967,3 +967,11 @@ export function listPhotoMonths(familyId: number, viewerTier?: MemberTier) {
     .groupBy(sql`1`)
     .orderBy(sql`1 desc`);
 }
+
+// Tapping a push opens its post: mark the bell notifications pointing at that post as read.
+export async function markNotificationsReadByUrl(userId: number, url: string) {
+  await db
+    .update(notifications)
+    .set({ readAt: sql`now()` })
+    .where(and(eq(notifications.recipientId, userId), eq(notifications.url, url), isNull(notifications.readAt)));
+}

@@ -3,7 +3,8 @@
 import * as Sentry from "@sentry/nextjs";
 import { Capacitor } from "@capacitor/core";
 import { useEffect } from "react";
-import { refreshAppBadge, registerNativePushToken } from "./actions";
+import { App } from "@capacitor/app";
+import { openedFromNotification, refreshAppBadge, registerNativePushToken } from "./actions";
 
 // Lock-screen notifications in the Roun iPhone app (APNs). The web-push path (PushNotifications)
 // can't run inside the app's web view, so on native this asks once, registers the device token
@@ -23,9 +24,16 @@ export function NativePush() {
         PushNotifications.addListener("registrationError", (e) =>
           Sentry.captureMessage(`APNs registration failed: ${e.error}`, { level: "warning" }),
         ),
-        PushNotifications.addListener("pushNotificationActionPerformed", (action) => {
+        PushNotifications.addListener("pushNotificationActionPerformed", async (action) => {
           const url = action.notification.data?.url;
-          if (typeof url === "string" && url.startsWith("/")) window.location.href = url;
+          if (typeof url !== "string" || !url.startsWith("/")) return;
+          // Opening a post from its push reads that notification, so the icon badge drops too.
+          await openedFromNotification(url).catch(() => {});
+          window.location.href = url;
+        }),
+        // Every return to the app re-syncs the icon badge with the bell (not only the first load).
+        App.addListener("resume", () => {
+          refreshAppBadge().catch(() => {});
         }),
       ]);
       cleanup = () => handles.forEach((h) => h.remove());
