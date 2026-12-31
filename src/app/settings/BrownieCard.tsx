@@ -4,7 +4,9 @@ import * as Sentry from "@sentry/nextjs";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import {
   brownieRunMessage,
+  brownieTraceLine,
   DEFAULT_HOUR,
+  getLastBrownieTrace,
   getBrownieSettings,
   isBrownieSupported,
   runBrownie,
@@ -28,6 +30,7 @@ export function BrownieCard({ isPaid, familyId }: { isPaid: boolean; familyId: n
   const [settings, setSettings] = useState<BrownieSettings>({ enabled: false, notify: true, hour: DEFAULT_HOUR });
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const [counts, setCounts] = useState("");
 
   useEffect(() => {
     if (supported) getBrownieSettings().then(setSettings);
@@ -45,6 +48,7 @@ export function BrownieCard({ isPaid, familyId }: { isPaid: boolean; familyId: n
   async function postNow() {
     setBusy(true);
     setMessage(null);
+    setCounts("");
     try {
       setMessage(brownieRunMessage(await runBrownie({ force: true }), t));
     } catch (err) {
@@ -52,6 +56,8 @@ export function BrownieCard({ isPaid, familyId }: { isPaid: boolean; familyId: n
       setMessage(t("Something went wrong. Please try again."));
     } finally {
       setBusy(false);
+      // Photos the phone found per day, so "nothing" can be checked at a glance.
+      setCounts(brownieTraceLine(getLastBrownieTrace()));
     }
   }
 
@@ -118,6 +124,7 @@ export function BrownieCard({ isPaid, familyId }: { isPaid: boolean; familyId: n
         </>
       )}
       {message && <p className="text-xs text-brand-700 dark:text-brand-300">{message}</p>}
+      {message && counts && <p className="text-[11px] text-zinc-400">📷 {counts}</p>}
       {supported && <BrownieBackfill familyId={familyId} isPaid={isPaid} />}
     </section>
   );

@@ -178,6 +178,53 @@ export async function largeThumbs(assets: Asset[]): Promise<Blob[]> {
   return blobs;
 }
 
+// What a run saw and decided, day by day — counts and dates only, never photos. Forced runs (the
+// button, the reminder tap) send it to /api/brownie/diag so "nothing went up" can be read in the
+// server logs instead of guessed, and the settings card shows the per-day photo counts.
+export type BrownieTrace = {
+  force: boolean;
+  today: string;
+  tzOffset: number;
+  since?: string;
+  hour?: number;
+  enabled?: boolean;
+  done?: Record<string, number | "none">;
+  listed?: number; // photos the listing returned (all days)
+  days: Record<string, { photos?: number; step: string; blobs?: number; http?: number }>;
+  outcome?: string;
+  error?: string;
+  ms?: number;
+};
+
+let lastTrace: BrownieTrace | null = null;
+export function getLastBrownieTrace(): BrownieTrace | null {
+  return lastTrace;
+}
+
+// "12/29 0 · 12/30 2 · 12/31 5" — the photos the phone found for each day the run looked at.
+export function brownieTraceLine(trace: BrownieTrace | null): string {
+  if (!trace) return "";
+  return Object.entries(trace.days)
+    .filter(([, d]) => d.photos !== undefined)
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([day, d]) => `${Number(day.slice(5, 7))}/${Number(day.slice(8))} ${d.photos}`)
+    .join(" · ");
+}
+
+function report(trace: BrownieTrace, stage: "start" | "end") {
+  try {
+    void fetch("/api/brownie/diag", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ stage, ...trace }),
+      credentials: "include",
+      keepalive: true,
+    }).catch(() => {});
+  } catch {
+    // diagnostics never break a run
+  }
+}
+
 let running: Promise<BrownieRun> | null = null;
 let runningForced = false;
 
@@ -191,7 +238,7 @@ export function runBrownie(opts: { force?: boolean } = {}): Promise<BrownieRun> 
   const force = !!opts.force;
   if (running && (runningForced || !force)) return running;
   const before = running ?? Promise.resolve(null);
-  const run: Promise<BrownieRun> = before.catch(() => null).then(() => doRun({ force }));
+  const run: Promise<BrownieRun> = before.catch(() => null).then(() => tracedRun(force));
   running = run;
   runningForced = force;
   run
@@ -205,9 +252,32 @@ export function runBrownie(opts: { force?: boolean } = {}): Promise<BrownieRun> 
   return run;
 }
 
-async function doRun({ force = false }: { force?: boolean }): Promise<BrownieRun> {
+async function tracedRun(force: boolean): Promise<BrownieRun> {
+  const now = new Date();
+  const trace: BrownieTrace = { force, today: localDate(now), tzOffset: now.getTimezoneOffset(), days: {} };
+  const started = Date.now();
+  if (force) report(trace, "start");
+  try {
+    const result = await doRun({ force }, trace);
+    trace.outcome = result.status === "nothing" ? `nothing:${result.today ?? ""}${result.window ? ":window" : ""}` : result.status;
+    if (result.status === "error") trace.error = result.message;
+    return result;
+  } catch (err) {
+    trace.outcome = "threw";
+    trace.error = String((err as Error)?.message ?? err).slice(0, 300);
+    throw err;
+  } finally {
+    trace.ms = Date.now() - started;
+    lastTrace = trace;
+    if (force || trace.outcome === "threw" || trace.outcome === "error") report(trace, "end");
+  }
+}
+
+async function doRun({ force = false }: { force?: boolean }, trace: BrownieTrace): Promise<BrownieRun> {
   if (!isBrownieSupported()) return { status: "nothing" };
   const settings = await getBrownieSettings();
+  trace.enabled = settings.enabled;
+  trace.hour = settings.hour;
   if (!settings.enabled && !force) return { status: "nothing" };
 
   const now = new Date();
@@ -215,17 +285,30 @@ async function doRun({ force = false }: { force?: boolean }): Promise<BrownieRun
   // `since` keeps a fresh switch-on from posting old photos; a tap on "post now" asks for the window.
   const since = force ? "" : ((await get(KEY.since)) ?? today);
   const done = await getDone();
+  trace.since = since;
+  trace.done = done;
   const days: string[] = [];
   const lateDays: string[] = []; // already posted, still inside the window: check for late photos
   for (let back = LOOKBACK_DAYS; back >= 0; back--) {
     const day = localDate(new Date(now.getTime() - back * 86_400_000));
-    if (day < since) continue;
+    if (day < since) {
+      trace.days[day] = { step: "before-since" };
+      continue;
+    }
     if (typeof done[day] === "number") {
+      trace.days[day] = { step: "posted:late-check" };
       lateDays.push(day);
       continue;
     }
-    if (done[day] !== undefined) continue;
-    if (day === today && !force && now.getHours() < settings.hour) continue;
+    if (done[day] !== undefined) {
+      trace.days[day] = { step: "marked-none" };
+      continue;
+    }
+    if (day === today && !force && now.getHours() < settings.hour) {
+      trace.days[day] = { step: "before-hour" };
+      continue;
+    }
+    trace.days[day] = { step: "waiting" };
     days.push(day);
   }
   if (!days.length && !lateDays.length) return { status: "nothing", today: typeof done[today] === "number" ? "done" : undefined, window: force };
@@ -237,31 +320,42 @@ async function doRun({ force = false }: { force?: boolean }): Promise<BrownieRun
     if (/not allowed/i.test(String((err as Error)?.message ?? err))) return { status: "no_access" };
     throw err;
   }
+  trace.listed = [...byDay.values()].reduce((n, a) => n + a.length, 0);
+  for (const day of [...days, ...lateDays]) trace.days[day].photos = (byDay.get(day) ?? []).length;
   const posted: BrownieDayResult[] = [];
   let unreadable = 0;
   for (const day of days) {
     const assets = byDay.get(day) ?? [];
     const lastChance = day <= localDate(new Date(now.getTime() - LOOKBACK_DAYS * 86_400_000));
+    const dayTrace = trace.days[day];
     if (!assets.length) {
+      dayTrace.step = "no-photos";
       if (lastChance) await markDone(day, "none");
       continue;
     }
     // A thin day may still be syncing in from iCloud: wait, unless it's the last look or a manual run.
-    if (assets.length < MIN_PHOTOS && !lastChance && !force) continue;
+    if (assets.length < MIN_PHOTOS && !lastChance && !force) {
+      dayTrace.step = "thin-wait";
+      continue;
+    }
 
     const picks = candidates(assets);
     let blobs = (await Promise.all(picks.map((a) => shrink(a.identifier)))).filter((b): b is Blob => !!b);
     if (!blobs.length) blobs = await largeThumbs(picks).catch(() => []);
+    dayTrace.blobs = blobs.length;
     if (!blobs.length) {
+      dayTrace.step = "unreadable";
       unreadable++;
       continue;
     }
+    dayTrace.step = "upload";
 
     const form = new FormData();
     form.set("entryDate", day);
     if (!settings.notify) form.set("notify", "0");
     blobs.forEach((b, i) => form.append("photos", b, `brownie-${day}-${i + 1}.jpg`));
     const res = await fetch("/api/brownie", { method: "POST", body: form, credentials: "include" });
+    dayTrace.http = res.status;
     if (res.status === 402) return { status: "pro_required" };
     if (!res.ok) {
       const body = await res.json().catch(() => ({}));
@@ -286,16 +380,19 @@ async function doRun({ force = false }: { force?: boolean }): Promise<BrownieRun
     }
     const known = new Set(before);
     const fresh = assets.filter((a) => !known.has(a.identifier));
+    trace.days[day].step = `late:${fresh.length}-new`;
     if (!fresh.length) continue;
     const picks = candidates(fresh).slice(0, 6);
     let blobs = (await Promise.all(picks.map((a) => shrink(a.identifier)))).filter((b): b is Blob => !!b);
-    if (!blobs.length) blobs = await largeThumbs(picks);
+    if (!blobs.length) blobs = await largeThumbs(picks).catch(() => []);
+    trace.days[day].blobs = blobs.length;
     if (!blobs.length) continue;
     const form = new FormData();
     form.set("entryDate", day);
     form.set("appendTo", String(entryId));
     blobs.forEach((b, i) => form.append("photos", b, `brownie-late-${day}-${i + 1}.jpg`));
     const res = await fetch("/api/brownie", { method: "POST", body: form, credentials: "include" }).catch(() => null);
+    trace.days[day].http = res?.status ?? 0;
     // Only remember them once the server has judged them; otherwise look again next time.
     if (res?.ok) await setSeen(day, [...before, ...fresh.map((a) => a.identifier)]);
   }
