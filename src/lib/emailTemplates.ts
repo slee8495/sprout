@@ -44,7 +44,7 @@ export function welcomeEmail(input: { familyName: string; appUrl: string }): {
         <p>I hope this app helps you fill up with happy memories of your kids and pets.</p>
         <p>I built this because I'm a parent too. I wanted a richer way to hold onto the moments with my own child, something we could look back on and share together one day, and I wanted to share that with everyone who needed the same thing, not just keep it for myself.</p>
         <p>The Free plan can already do a lot, but Pro lets you hold onto a lot more of what matters.</p>
-        <p>Pro's $3.99 price isn't there for my profit. It's set at close to the minimum it actually costs to run and maintain this app.</p>
+        <p>Pro's price isn't there for my profit. It's set at close to the minimum it actually costs to run and maintain this app.</p>
         <p>As a parent raising my own kid, and as someone who still misses a dog I loved and lost, I hope your memories with your family, your pets, everyone, stay here exactly as vivid as the day you wrote them down, forever.</p>
         <p>SL Studio is always listening. Reach out anytime at <a href="mailto:support@sl-studio.dev" style="color:#059669;">support@sl-studio.dev</a> or through <a href="https://sl-studio.dev" style="color:#059669;">sl-studio.dev</a>.</p>
         <p>Let's start this journey with the family you love. 🌱</p>
