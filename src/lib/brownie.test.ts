@@ -22,7 +22,7 @@ vi.mock("@capacitor/preferences", () => ({
 }));
 vi.mock("@capacitor-community/media", () => ({ Media: { getMedias: async () => ({ medias: [] }) } }));
 
-const { runBrownie } = await import("./brownie");
+const { runBrownie, getLastBrownieTrace, brownieTraceLine } = await import("./brownie");
 
 describe("runBrownie", () => {
   beforeEach(() => {
@@ -47,5 +47,34 @@ describe("runBrownie", () => {
     release();
     await a;
     expect(reads.length).toBe(1);
+  });
+
+  it("a forced run leaves a trace with what it saw for each day, and reports it", async () => {
+    const sent: string[] = [];
+    vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+      sent.push(`${url} ${JSON.parse(String(init.body)).stage}`);
+      return new Response(null, { status: 204 });
+    });
+    release();
+    const result = await runBrownie({ force: true });
+    vi.unstubAllGlobals();
+    expect(result).toMatchObject({ status: "nothing", window: true });
+    const trace = getLastBrownieTrace()!;
+    expect(trace.force).toBe(true);
+    expect(trace.listed).toBe(0);
+    expect(Object.values(trace.days).map((d) => d.step)).toEqual(["no-photos", "no-photos", "no-photos", "no-photos"]);
+    expect(sent).toEqual(["/api/brownie/diag start", "/api/brownie/diag end"]);
+  });
+});
+
+describe("brownieTraceLine", () => {
+  it("lists the photos found per day, oldest first", () => {
+    const line = brownieTraceLine({
+      force: true,
+      today: "2026-12-31",
+      tzOffset: 480,
+      days: { "2026-12-31": { photos: 5, step: "upload" }, "2026-12-29": { photos: 0, step: "no-photos" }, "2026-12-28": { step: "marked-none" } },
+    });
+    expect(line).toBe("12/29 0 · 12/31 5");
   });
 });
