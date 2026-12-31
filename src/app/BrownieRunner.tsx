@@ -4,7 +4,7 @@ import * as Sentry from "@sentry/nextjs";
 import { App } from "@capacitor/app";
 import { Capacitor, type PluginListenerHandle } from "@capacitor/core";
 import { useEffect, useState } from "react";
-import { isBrownieSupported, runBrownie, type BrownieRun } from "@/lib/brownie";
+import { brownieRunMessage, isBrownieSupported, runBrownie, type BrownieRun } from "@/lib/brownie";
 import { useSettings } from "./SettingsProvider";
 
 // Runs Brownie whenever the app opens or comes back to the foreground and shows a short note when
@@ -26,8 +26,7 @@ export function BrownieRunner() {
     };
     const posted = (result: BrownieRun) => {
       if (result.status !== "posted") return false;
-      const photos = result.days.reduce((sum, d) => sum + d.photos, 0);
-      show(t("Brownie shared {n} photos with your family. Add your words!").replace("{n}", String(photos)));
+      show(brownieRunMessage(result, t));
       return true;
     };
 
@@ -40,13 +39,7 @@ export function BrownieRunner() {
     const fromReminder = async () => {
       try {
         await runBrownie().then(posted);
-        const result = await runBrownie({ force: true });
-        if (result.status === "posted") posted(result);
-        else if (result.status === "pro_required") show(t("Brownie is part of Roun Pro."));
-        else if (result.status === "error") show(result.message);
-        else if (result.today === "done") show(t("Today's photos are already in Roun."));
-        else if (!result.today) show(t("No new photos from today yet."));
-        else show(t("Something went wrong. Please try again."));
+        show(brownieRunMessage(await runBrownie({ force: true }), t));
       } catch (err) {
         Sentry.captureException(err, { tags: { feature: "brownie" } });
         show(t("Something went wrong. Please try again."));
