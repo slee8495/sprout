@@ -3,6 +3,7 @@
 import * as Sentry from "@sentry/nextjs";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import {
+  brownieRunMessage,
   DEFAULT_HOUR,
   getBrownieSettings,
   isBrownieSupported,
@@ -45,17 +46,7 @@ export function BrownieCard({ isPaid, familyId }: { isPaid: boolean; familyId: n
     setBusy(true);
     setMessage(null);
     try {
-      const result = await runBrownie({ force: true });
-      if (result.status === "posted") {
-        const photos = result.days.reduce((sum, d) => sum + d.photos, 0);
-        setMessage(t("Brownie shared {n} photos with your family. Add your words!").replace("{n}", String(photos)));
-      } else if (result.status === "pro_required") {
-        setMessage(t("Brownie is part of Roun Pro."));
-      } else if (result.status === "error") {
-        setMessage(result.message);
-      } else {
-        setMessage(t("No new photos from today yet."));
-      }
+      setMessage(brownieRunMessage(await runBrownie({ force: true }), t));
     } catch (err) {
       Sentry.captureException(err, { tags: { feature: "brownie" } });
       setMessage(t("Something went wrong. Please try again."));

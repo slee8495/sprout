@@ -25,6 +25,10 @@ export type BrownieRun =
   // today: "done" = today's entry already exists; a number = how many of today's photos the phone has.
   | { status: "nothing"; today?: "done" | number }
   | { status: "pro_required" }
+  // The phone won't let Roun read the photo library (denied, or "Limited Access").
+  | { status: "no_access" }
+  // There were photos to post but none could be opened (e.g. still downloading from iCloud).
+  | { status: "unreadable" }
   | { status: "error"; message: string };
 
 export function isBrownieSupported(): boolean {
@@ -175,7 +179,9 @@ export async function largeThumbs(assets: Asset[]): Promise<Blob[]> {
 
 let running: Promise<BrownieRun> | null = null;
 
-// `force` = the "Post today now" button: today runs even before the hour and with fewer photos.
+// `force` = the "Post today now" button (or the reminder tap): today runs even before the hour, and
+// every day still waiting in the window posts even with only one or two photos — before, a thin
+// yesterday kept waiting for iCloud and the button only ever looked at today.
 export function runBrownie(opts: { force?: boolean } = {}): Promise<BrownieRun> {
   running ??= doRun(opts).finally(() => {
     running = null;
@@ -207,8 +213,15 @@ async function doRun({ force = false }: { force?: boolean }): Promise<BrownieRun
   }
   if (!days.length && !lateDays.length) return { status: "nothing", today: typeof done[today] === "number" ? "done" : undefined };
 
-  const byDay = await recentPhotosByDay();
+  let byDay: Map<string, Asset[]>;
+  try {
+    byDay = await recentPhotosByDay();
+  } catch (err) {
+    if (/not allowed/i.test(String((err as Error)?.message ?? err))) return { status: "no_access" };
+    throw err;
+  }
   const posted: BrownieDayResult[] = [];
+  let unreadable = 0;
   for (const day of days) {
     const assets = byDay.get(day) ?? [];
     const lastChance = day <= localDate(new Date(now.getTime() - LOOKBACK_DAYS * 86_400_000));
@@ -217,12 +230,15 @@ async function doRun({ force = false }: { force?: boolean }): Promise<BrownieRun
       continue;
     }
     // A thin day may still be syncing in from iCloud: wait, unless it's the last look or a manual run.
-    if (assets.length < MIN_PHOTOS && !lastChance && !(force && day === today)) continue;
+    if (assets.length < MIN_PHOTOS && !lastChance && !force) continue;
 
     const picks = candidates(assets);
     let blobs = (await Promise.all(picks.map((a) => shrink(a.identifier)))).filter((b): b is Blob => !!b);
-    if (!blobs.length) blobs = await largeThumbs(picks);
-    if (!blobs.length) continue;
+    if (!blobs.length) blobs = await largeThumbs(picks).catch(() => []);
+    if (!blobs.length) {
+      unreadable++;
+      continue;
+    }
 
     const form = new FormData();
     form.set("entryDate", day);
@@ -268,6 +284,7 @@ async function doRun({ force = false }: { force?: boolean }): Promise<BrownieRun
   }
 
   if (posted.length) return { status: "posted", days: posted };
+  if (unreadable) return { status: "unreadable" };
   return { status: "nothing", today: typeof done[today] === "number" ? "done" : (byDay.get(today) ?? []).length };
 }
 
@@ -291,4 +308,25 @@ async function scheduleReminder(settings: BrownieSettings) {
       },
     ],
   });
+}
+
+// What to tell the parent after a run they asked for (button or reminder tap) — every outcome gets
+// a line, so a tap never ends in silence.
+export function brownieRunMessage(result: BrownieRun, t: (s: string) => string): string {
+  switch (result.status) {
+    case "posted": {
+      const photos = result.days.reduce((sum, d) => sum + d.photos, 0);
+      return t("Brownie shared {n} photos with your family. Add your words!").replace("{n}", String(photos));
+    }
+    case "pro_required":
+      return t("Brownie is part of Roun Pro.");
+    case "no_access":
+      return t("Roun can't see your photos. In iPhone Settings › Roun › Photos, choose Full Access.");
+    case "unreadable":
+      return t("Brownie couldn't open your photos yet — they may still be downloading from iCloud. Try again in a minute.");
+    case "error":
+      return result.message;
+    case "nothing":
+      return result.today === "done" ? t("Today's photos are already in Roun.") : t("No new photos from today yet.");
+  }
 }
