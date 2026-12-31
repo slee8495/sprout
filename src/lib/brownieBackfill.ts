@@ -1,7 +1,7 @@
 "use client";
 
 import { Media } from "@capacitor-community/media";
-import { candidates, largeThumbs, localDate, shrink, type Asset } from "./brownie";
+import { candidates, fitUploadBudget, largeThumbs, localDate, shrink, type Asset } from "./brownie";
 
 // Brownie backfill — "fill in the past". Pro's free 90 days, or a purchased 1/2/3 years. The phone
 // walks the range oldest day first, skips days that already have a post (or come before the first
@@ -106,6 +106,7 @@ export async function runBackfill(
       const picks = candidates(assets);
       let blobs = (await Promise.all(picks.map((a) => shrink(a.identifier)))).filter((b): b is Blob => !!b);
       if (!blobs.length) blobs = await largeThumbs(picks);
+      blobs = fitUploadBudget(blobs);
       if (blobs.length) {
         const form = new FormData();
         form.set("entryDate", day);

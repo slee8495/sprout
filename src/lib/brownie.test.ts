@@ -22,7 +22,7 @@ vi.mock("@capacitor/preferences", () => ({
 }));
 vi.mock("@capacitor-community/media", () => ({ Media: { getMedias: async () => ({ medias: [] }) } }));
 
-const { runBrownie, getLastBrownieTrace, brownieTraceLine } = await import("./brownie");
+const { runBrownie, getLastBrownieTrace, brownieTraceLine, fitUploadBudget, UPLOAD_BUDGET } = await import("./brownie");
 
 describe("runBrownie", () => {
   beforeEach(() => {
@@ -76,5 +76,22 @@ describe("brownieTraceLine", () => {
       days: { "2026-12-31": { photos: 5, step: "upload" }, "2026-12-29": { photos: 0, step: "no-photos" }, "2026-12-28": { step: "marked-none" } },
     });
     expect(line).toBe("12/29 0 · 12/31 5");
+  });
+});
+
+describe("fitUploadBudget", () => {
+  const sizes = (bs: { size: number }[]) => bs.map((b) => b.size);
+  it("a 12-photo day like 12/30 (~5.4 MB) is cut under the 4.5 MB request limit", () => {
+    const day = Array.from({ length: 12 }, (_, i) => ({ size: 380_000 + i * 15_000 }));
+    expect(day.reduce((n, b) => n + b.size, 0)).toBeGreaterThan(4_500_000);
+    const kept = fitUploadBudget(day);
+    expect(kept.reduce((n, b) => n + b.size, 0)).toBeLessThanOrEqual(UPLOAD_BUDGET);
+    expect(UPLOAD_BUDGET).toBeLessThan(4_500_000);
+    expect(kept.length).toBeGreaterThanOrEqual(3);
+  });
+  it("drops the largest first, keeps order, never empties", () => {
+    expect(sizes(fitUploadBudget([{ size: 5 }, { size: 9 }, { size: 4 }], 10))).toEqual([5, 4]);
+    expect(sizes(fitUploadBudget([{ size: 50 }], 10))).toEqual([50]);
+    expect(sizes(fitUploadBudget([{ size: 1 }, { size: 2 }], 10))).toEqual([1, 2]);
   });
 });
