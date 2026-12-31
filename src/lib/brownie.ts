@@ -22,7 +22,8 @@ export type BrownieSettings = { enabled: boolean; notify: boolean; hour: number 
 export type BrownieDayResult = { date: string; photos: number; hashtags: string[]; entryId: number };
 export type BrownieRun =
   | { status: "posted"; days: BrownieDayResult[] }
-  | { status: "nothing" }
+  // today: "done" = today's entry already exists; a number = how many of today's photos the phone has.
+  | { status: "nothing"; today?: "done" | number }
   | { status: "pro_required" }
   | { status: "error"; message: string };
 
@@ -204,7 +205,7 @@ async function doRun({ force = false }: { force?: boolean }): Promise<BrownieRun
     if (day === today && !force && now.getHours() < settings.hour) continue;
     days.push(day);
   }
-  if (!days.length && !lateDays.length) return { status: "nothing" };
+  if (!days.length && !lateDays.length) return { status: "nothing", today: typeof done[today] === "number" ? "done" : undefined };
 
   const byDay = await recentPhotosByDay();
   const posted: BrownieDayResult[] = [];
@@ -266,7 +267,8 @@ async function doRun({ force = false }: { force?: boolean }): Promise<BrownieRun
     if (res?.ok) await setSeen(day, [...before, ...fresh.map((a) => a.identifier)]);
   }
 
-  return posted.length ? { status: "posted", days: posted } : { status: "nothing" };
+  if (posted.length) return { status: "posted", days: posted };
+  return { status: "nothing", today: typeof done[today] === "number" ? "done" : (byDay.get(today) ?? []).length };
 }
 
 // The nightly nudge at the chosen hour. Needs the LocalNotifications plugin, which only ships in
