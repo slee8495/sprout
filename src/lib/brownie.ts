@@ -23,7 +23,8 @@ export type BrownieDayResult = { date: string; photos: number; hashtags: string[
 export type BrownieRun =
   | { status: "posted"; days: BrownieDayResult[] }
   // today: "done" = today's entry already exists; a number = how many of today's photos the phone has.
-  | { status: "nothing"; today?: "done" | number }
+  // window = a forced run looked at the whole lookback window (not just today) and found nothing new.
+  | { status: "nothing"; today?: "done" | number; window?: boolean }
   | { status: "pro_required" }
   // The phone won't let Roun read the photo library (denied, or "Limited Access").
   | { status: "no_access" }
@@ -178,15 +179,30 @@ export async function largeThumbs(assets: Asset[]): Promise<Blob[]> {
 }
 
 let running: Promise<BrownieRun> | null = null;
+let runningForced = false;
 
 // `force` = the "Post today now" button (or the reminder tap): today runs even before the hour, and
 // every day still waiting in the window posts even with only one or two photos — before, a thin
 // yesterday kept waiting for iCloud and the button only ever looked at today.
+// A forced call never just joins a regular run already in flight (the one the app starts on open):
+// it waits for it, then runs forced. Joining it made a tap right after opening the app report the
+// regular run's "nothing" and post nothing.
 export function runBrownie(opts: { force?: boolean } = {}): Promise<BrownieRun> {
-  running ??= doRun(opts).finally(() => {
-    running = null;
-  });
-  return running;
+  const force = !!opts.force;
+  if (running && (runningForced || !force)) return running;
+  const before = running ?? Promise.resolve(null);
+  const run: Promise<BrownieRun> = before.catch(() => null).then(() => doRun({ force }));
+  running = run;
+  runningForced = force;
+  run
+    .finally(() => {
+      if (running === run) {
+        running = null;
+        runningForced = false;
+      }
+    })
+    .catch(() => {});
+  return run;
 }
 
 async function doRun({ force = false }: { force?: boolean }): Promise<BrownieRun> {
@@ -196,7 +212,8 @@ async function doRun({ force = false }: { force?: boolean }): Promise<BrownieRun
 
   const now = new Date();
   const today = localDate(now);
-  const since = (await get(KEY.since)) ?? today;
+  // `since` keeps a fresh switch-on from posting old photos; a tap on "post now" asks for the window.
+  const since = force ? "" : ((await get(KEY.since)) ?? today);
   const done = await getDone();
   const days: string[] = [];
   const lateDays: string[] = []; // already posted, still inside the window: check for late photos
@@ -211,7 +228,7 @@ async function doRun({ force = false }: { force?: boolean }): Promise<BrownieRun
     if (day === today && !force && now.getHours() < settings.hour) continue;
     days.push(day);
   }
-  if (!days.length && !lateDays.length) return { status: "nothing", today: typeof done[today] === "number" ? "done" : undefined };
+  if (!days.length && !lateDays.length) return { status: "nothing", today: typeof done[today] === "number" ? "done" : undefined, window: force };
 
   let byDay: Map<string, Asset[]>;
   try {
@@ -285,7 +302,7 @@ async function doRun({ force = false }: { force?: boolean }): Promise<BrownieRun
 
   if (posted.length) return { status: "posted", days: posted };
   if (unreadable) return { status: "unreadable" };
-  return { status: "nothing", today: typeof done[today] === "number" ? "done" : (byDay.get(today) ?? []).length };
+  return { status: "nothing", today: typeof done[today] === "number" ? "done" : (byDay.get(today) ?? []).length, window: force };
 }
 
 // The nightly nudge at the chosen hour. Needs the LocalNotifications plugin, which only ships in
@@ -327,6 +344,7 @@ export function brownieRunMessage(result: BrownieRun, t: (s: string) => string):
     case "error":
       return result.message;
     case "nothing":
-      return result.today === "done" ? t("Today's photos are already in Roun.") : t("No new photos from today yet.");
+      if (result.today === "done") return t("Today's photos are already in Roun.");
+      return result.window ? t("No new photos from the last 3 days to share.") : t("No new photos from today yet.");
   }
 }
