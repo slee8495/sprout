@@ -17,6 +17,9 @@ const MIN_PHOTOS = 3;
 const MAX_CANDIDATES = 12;
 const BURST_MS = 20_000;
 const UPLOAD_SIDE = 1280;
+// Vercel rejects request bodies over 4.5 MB with a 413 before the route runs. Twelve 1280px photos
+// from an iPhone run 4-6 MB, so a full day never posted (12/30: 12 photos → HTTP 413).
+export const UPLOAD_BUDGET = 3_800_000;
 
 export type BrownieSettings = { enabled: boolean; notify: boolean; hour: number };
 export type BrownieDayResult = { date: string; photos: number; hashtags: string[]; entryId: number };
@@ -153,6 +156,22 @@ export async function shrink(identifier: string): Promise<Blob | null> {
   } catch {
     return null;
   }
+}
+
+// Keep a day's upload under the request-size limit: drop the largest photos until it fits (the
+// server only keeps 3-5 anyway). Order is kept; at least one photo always stays.
+export function fitUploadBudget<T extends { size: number }>(blobs: T[], budget = UPLOAD_BUDGET): T[] {
+  const kept = [...blobs];
+  let total = kept.reduce((n, b) => n + b.size, 0);
+  while (total > budget && kept.length > 1) {
+    let big = 0;
+    kept.forEach((b, i) => {
+      if (b.size > kept[big].size) big = i;
+    });
+    total -= kept[big].size;
+    kept.splice(big, 1);
+  }
+  return kept;
 }
 
 // Fallback when the full-size file can't be read from the web view (the app loads the live site,
@@ -342,6 +361,7 @@ async function doRun({ force = false }: { force?: boolean }, trace: BrownieTrace
     const picks = candidates(assets);
     let blobs = (await Promise.all(picks.map((a) => shrink(a.identifier)))).filter((b): b is Blob => !!b);
     if (!blobs.length) blobs = await largeThumbs(picks).catch(() => []);
+    blobs = fitUploadBudget(blobs);
     dayTrace.blobs = blobs.length;
     if (!blobs.length) {
       dayTrace.step = "unreadable";
@@ -385,6 +405,7 @@ async function doRun({ force = false }: { force?: boolean }, trace: BrownieTrace
     const picks = candidates(fresh).slice(0, 6);
     let blobs = (await Promise.all(picks.map((a) => shrink(a.identifier)))).filter((b): b is Blob => !!b);
     if (!blobs.length) blobs = await largeThumbs(picks).catch(() => []);
+    blobs = fitUploadBudget(blobs);
     trace.days[day].blobs = blobs.length;
     if (!blobs.length) continue;
     const form = new FormData();
