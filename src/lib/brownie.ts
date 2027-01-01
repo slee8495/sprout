@@ -22,12 +22,14 @@ const UPLOAD_SIDE = 1280;
 export const UPLOAD_BUDGET = 3_800_000;
 
 export type BrownieSettings = { enabled: boolean; notify: boolean; hour: number };
-export type BrownieDayResult = { date: string; photos: number; hashtags: string[]; entryId: number };
+// late = photos added to a day already posted (no new entry, no family ping).
+export type BrownieDayResult = { date: string; photos: number; hashtags: string[]; entryId: number; late?: boolean };
 export type BrownieRun =
   | { status: "posted"; days: BrownieDayResult[] }
   // today: "done" = today's entry already exists; a number = how many of today's photos the phone has.
   // window = a forced run looked at the whole lookback window (not just today) and found nothing new.
-  | { status: "nothing"; today?: "done" | number; window?: boolean }
+  // looked = a forced run had today's photos judged against today's post and none were added.
+  | { status: "nothing"; today?: "done" | number; window?: boolean; looked?: number }
   | { status: "pro_required" }
   // The phone won't let Roun read the photo library (denied, or "Limited Access").
   | { status: "no_access" }
@@ -209,7 +211,7 @@ export type BrownieTrace = {
   enabled?: boolean;
   done?: Record<string, number | "none">;
   listed?: number; // photos the listing returned (all days)
-  days: Record<string, { photos?: number; step: string; blobs?: number; http?: number }>;
+  days: Record<string, { photos?: number; step: string; blobs?: number; http?: number; added?: number }>;
   outcome?: string;
   error?: string;
   ms?: number;
@@ -278,7 +280,10 @@ async function tracedRun(force: boolean): Promise<BrownieRun> {
   if (force) report(trace, "start");
   try {
     const result = await doRun({ force }, trace);
-    trace.outcome = result.status === "nothing" ? `nothing:${result.today ?? ""}${result.window ? ":window" : ""}` : result.status;
+    trace.outcome =
+      result.status === "nothing"
+        ? `nothing:${result.today ?? ""}${result.window ? ":window" : ""}${result.looked ? `:looked${result.looked}` : ""}`
+        : result.status;
     if (result.status === "error") trace.error = result.message;
     return result;
   } catch (err) {
@@ -388,21 +393,27 @@ async function doRun({ force = false }: { force?: boolean }, trace: BrownieTrace
   }
 
   // Late photos (taken after the evening run, or synced late) for days already posted: the server
-  // adds 0-2 that show a different moment to that day's entry, quietly.
+  // adds 0-2 that show a different moment to that day's entry (or tops a thin post up to 3-5), quietly.
+  // A tap on "post today now" has *all* of today's photos looked at again, not just the unseen ones:
+  // the run the app starts on open may already have marked the evening's photos seen, and then the
+  // tap found "0 new" and only said "already in Roun" (12/31: 20 photos, a one-photo post).
   const seen = await getSeen();
+  let looked = 0;
   for (const day of lateDays) {
     const entryId = done[day] as number;
     const assets = byDay.get(day) ?? [];
     const before = seen[day];
-    if (!before) {
+    const recheck = force && day === today && assets.length > 0;
+    if (!before && !recheck) {
       await setSeen(day, assets.map((a) => a.identifier)); // posted before this feature: start from now
       continue;
     }
-    const known = new Set(before);
+    const known = new Set(before ?? []);
     const fresh = assets.filter((a) => !known.has(a.identifier));
-    trace.days[day].step = `late:${fresh.length}-new`;
-    if (!fresh.length) continue;
-    const picks = candidates(fresh).slice(0, 6);
+    const pool = recheck ? assets : fresh;
+    trace.days[day].step = recheck ? `late:recheck-${pool.length}` : `late:${fresh.length}-new`;
+    if (!pool.length) continue;
+    const picks = candidates(pool);
     let blobs = (await Promise.all(picks.map((a) => shrink(a.identifier)))).filter((b): b is Blob => !!b);
     if (!blobs.length) blobs = await largeThumbs(picks).catch(() => []);
     blobs = fitUploadBudget(blobs);
@@ -414,13 +425,25 @@ async function doRun({ force = false }: { force?: boolean }, trace: BrownieTrace
     blobs.forEach((b, i) => form.append("photos", b, `brownie-late-${day}-${i + 1}.jpg`));
     const res = await fetch("/api/brownie", { method: "POST", body: form, credentials: "include" }).catch(() => null);
     trace.days[day].http = res?.status ?? 0;
+    if (res?.status === 402) return posted.length ? { status: "posted", days: posted } : { status: "pro_required" };
+    if (!res?.ok) continue;
     // Only remember them once the server has judged them; otherwise look again next time.
-    if (res?.ok) await setSeen(day, [...before, ...fresh.map((a) => a.identifier)]);
+    await setSeen(day, [...new Set([...(before ?? []), ...pool.map((a) => a.identifier)])]);
+    const data = await res.json().catch(() => ({}));
+    const added = Number(data.added ?? 0) || 0;
+    trace.days[day].added = added;
+    if (added > 0) posted.push({ date: day, photos: added, hashtags: [], entryId, late: true });
+    else if (recheck) looked = blobs.length;
   }
 
   if (posted.length) return { status: "posted", days: posted };
   if (unreadable) return { status: "unreadable" };
-  return { status: "nothing", today: typeof done[today] === "number" ? "done" : (byDay.get(today) ?? []).length, window: force };
+  return {
+    status: "nothing",
+    today: typeof done[today] === "number" ? "done" : (byDay.get(today) ?? []).length,
+    window: force,
+    ...(looked ? { looked } : {}),
+  };
 }
 
 // The nightly nudge at the chosen hour. Needs the LocalNotifications plugin, which only ships in
@@ -451,6 +474,7 @@ export function brownieRunMessage(result: BrownieRun, t: (s: string) => string):
   switch (result.status) {
     case "posted": {
       const photos = result.days.reduce((sum, d) => sum + d.photos, 0);
+      if (result.days.every((d) => d.late)) return t("Brownie added {n} more photos to your post.").replace("{n}", String(photos));
       return t("Brownie shared {n} photos with your family. Add your words!").replace("{n}", String(photos));
     }
     case "pro_required":
@@ -462,6 +486,7 @@ export function brownieRunMessage(result: BrownieRun, t: (s: string) => string):
     case "error":
       return result.message;
     case "nothing":
+      if (result.looked) return t("Brownie looked at today's photos again — none showed a new moment, so your post stays as it is.");
       if (result.today === "done") return t("Today's photos are already in Roun.");
       return result.window ? t("No new photos from the last 3 days to share.") : t("No new photos from today yet.");
   }
