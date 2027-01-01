@@ -50,15 +50,28 @@ export async function pickPhotos(input: { entryDate: string; images: Uint8Array[
 }
 
 export const LATE_MAX = 2;
+export const ENTRY_MAX = 8;
+
+// How many late photos an entry may take. A day posted early from only one or two photos (the
+// "post now" button in the afternoon) gets topped up to a normal 3-5 once the evening's photos
+// arrive — before, it could only ever gain 2, often 0, and stayed a one-photo post.
+export function lateRange(existing: number): { min: number; max: number } {
+  const room = Math.max(0, ENTRY_MAX - existing);
+  if (existing < PICK_MIN) return { min: Math.min(room, PICK_MIN - existing), max: Math.min(room, PICK_MAX - existing) };
+  return { min: 0, max: Math.min(room, LATE_MAX) };
+}
 
 // Late photos for a day that's already posted (taken after the evening run, or synced late): which
-// of the new ones add a different, good moment next to what's already up? Often none.
-export async function pickLatePhotos(input: { entryDate: string; existing: URL[]; images: Uint8Array[] }): Promise<number[]> {
+// of the new ones add a different, good moment next to what's already up? Often none — unless the
+// post is thin, then enough good ones to make it a proper day.
+export async function pickLatePhotos(input: { entryDate: string; existing: URL[]; existingCount?: number; images: Uint8Array[] }): Promise<number[]> {
   const n = input.images.length;
-  if (!n) return [];
+  const { min, max } = lateRange(input.existingCount ?? input.existing.length);
+  if (!n || !max) return [];
+  const shown = input.existing.slice(0, 5);
   const { output } = await generateText({
     model: CHAT_MODEL,
-    output: Output.object({ schema: z.object({ picks: z.array(z.number().int()).max(LATE_MAX) }) }),
+    output: Output.object({ schema: z.object({ picks: z.array(z.number().int()).max(10) }) }),
     messages: [
       {
         role: "user",
@@ -66,16 +79,20 @@ export async function pickLatePhotos(input: { entryDate: string; existing: URL[]
           {
             type: "text",
             text:
-              `A family baby journal already has a post for ${input.entryDate} with the first ${input.existing.length} photos below. ` +
+              `A family baby journal already has a post for ${input.entryDate} with the first ${shown.length} photos below. ` +
               `The last ${n} photos (numbered 0 to ${n - 1}) were taken the same day but arrived later. ` +
-              `Pick at most ${LATE_MAX} of the new photos that add a clearly different moment, with the child visible and in focus. ` +
-              `If they are similar to what's already posted, blurry, or not about the child or pet, answer with an empty list.`,
+              (min > 0
+                ? `The post is thin, so pick ${min} to ${max} of the new photos that best add to this day: the child's face ` +
+                  `and expression visible, in focus, moments that differ from what's posted and from each other. ` +
+                  `Leave out blurry shots, receipts, documents, screenshots and near-duplicates; answer with an empty list only if none of them show the family.`
+                : `Pick at most ${max} of the new photos that add a clearly different moment, with the child visible and in focus. ` +
+                  `If they are similar to what's already posted, blurry, or not about the child or pet, answer with an empty list.`),
           },
-          ...input.existing.slice(0, 5).map((url) => ({ type: "file" as const, mediaType: "image", data: url })),
+          ...shown.map((url) => ({ type: "file" as const, mediaType: "image", data: url })),
           ...input.images.map((image) => ({ type: "file" as const, mediaType: "image", data: image })),
         ],
       },
     ],
   });
-  return [...new Set(output.picks.filter((i) => Number.isInteger(i) && i >= 0 && i < n))].slice(0, LATE_MAX);
+  return [...new Set(output.picks.filter((i) => Number.isInteger(i) && i >= 0 && i < n))].slice(0, max);
 }
